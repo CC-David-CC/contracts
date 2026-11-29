@@ -3,7 +3,7 @@ import { icon } from '../ui/icons.js';
 import {
   store, typeInfo, BILLING_PERIODS, liveDocuments, TRASH_DAYS, TERM_ENDING_LABELS, endedOn,
 } from '../lib/store.js';
-import { renewalInfo, formatDate, relativeDays, dateToISO, needsAttention } from '../lib/dates.js';
+import { renewalInfo, formatDate, relativeDays, todayISO, needsAttention } from '../lib/dates.js';
 import { openDecisionSheet, decisionSummary } from '../ui/decision.js';
 import { hasCalendarEvents } from '../lib/ical.js';
 import { isPdfDoc, isImageDoc } from '../lib/doctext.js';
@@ -231,7 +231,7 @@ export function contractDetailView({ param }) {
             term.note ? el('div.row-sub.wrap', {}, term.note) : null
           ),
           term.value !== null
-            ? el('span.term-value', {}, `${formatMoney(term.value, term.currency)} ${billingLabel(contract.billing)}`)
+            ? el('span.term-value', {}, `${formatMoney(term.value, term.currency)} ${billingLabel(term.billing)}`.trim())
             : null,
           el('span.badge.badge-muted', {}, TERM_ENDING_LABELS[term.ended] || term.ended)
         )))
@@ -362,7 +362,7 @@ export function contractDetailView({ param }) {
           }),
           el('span.grow.min0', {},
             el('span.row-title', {}, doc.name),
-            el('span.row-sub', {}, `${formatBytes(doc.size)}${DOT}added ${formatDate(dateToISO(new Date(doc.addedAt)))}`)
+            el('span.row-sub', {}, `${formatBytes(doc.size)}${DOT}added ${formatDate(todayISO(contract.timeZone, new Date(doc.addedAt)))}`)
           )
         ),
         el('button.icon-btn.subtle', {

@@ -423,6 +423,7 @@ function normalizeTermHistory(data) {
       ended: TERM_ENDINGS.includes(t.ended) ? t.ended : 'expired',
       value: Number.isFinite(Number(t.value)) && t.value !== null ? Number(t.value) : null,
       currency: normalizeCurrency(t.currency),
+      billing: BILLING_PERIODS.some(({value}) => value === t.billing) ? t.billing : null,
       note: String(t.note || '').trim().slice(0, 500),
       recordedAt: Number(t.recordedAt) || Date.now(),
     }))
@@ -464,6 +465,7 @@ export function termReconciliation(contract, today = todayISO(contract.timeZone)
           : (contract.autoRenew ? 'renewed' : 'expired'),
         value: previous ? previous.value : contract.value,
         currency: previous ? previous.currency : contract.currency,
+        billing: previous ? previous.billing : contract.billing,
         note: byDecision ? decision.note || '' : '',
         recordedAt: Date.now(),
       });

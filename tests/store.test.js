@@ -1039,7 +1039,7 @@ describe('Store CRUD (mocked Puter)', () => {
     const closed = store.projectBackup();
     expect(closed.contracts[0]).toMatchObject({
       status: 'terminated', decision: null,
-      termHistory: [{ start: today, end, ended: 'notice-given', note: 'Notice recorded in the local book' }],
+      termHistory: [{ start: today, end, ended: 'notice-given', note: 'Notice recorded in the local book', billing: 'monthly' }],
     });
     expect(() => validateContractBook(closed)).not.toThrow();
     closed.contracts[0].termHistory[0].start = addDays(end, 1);
