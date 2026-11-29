@@ -1,7 +1,7 @@
 {
   "name": "Contract Manager",
   "short_name": "Contracts",
-  "description": "Store agreements, track renewal dates, extract obligations, and connect documents to contacts.",
+  "description": "Store agreements, track renewal dates, record obligations, and connect documents to contacts.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

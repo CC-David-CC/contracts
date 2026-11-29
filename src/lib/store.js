@@ -1,5 +1,5 @@
 /**
- * Data layer on top of Puter.
+ * Data layer for a local WebOS contract book.
  *
  * Storage design:
  *
@@ -590,17 +590,10 @@ const DEFAULT_SETTINGS = {
   noticeDefault: 30,
   onboarded: false,
   sampleData: false,
-  // Standing permission to send the pages of a text-less scan to the AI, so
-  // the question is asked once rather than per document. Withdrawable in
-  // Settings, because a consent that cannot be taken back is not one.
-  ocrConsent: false,
   // Optional single-figure reporting: a currency plus hand-entered rates
   // ({ EUR: { rate: 1.08, at: '2026-08-06' } }, read as 1 EUR = 1.08 <code>).
   reportingCurrency: null,
   rates: {},
-  // Published calendar feed, when the user has asked for one:
-  // { subdomain, url, createdAt }.
-  feed: null,
 };
 
 /**
@@ -610,6 +603,8 @@ const DEFAULT_SETTINGS = {
  */
 function normalizeSettings(data) {
   const settings = { ...DEFAULT_SETTINGS, ...(data || {}) };
+  delete settings.feed;
+  delete settings.ocrConsent;
   settings.currency = normalizeCurrency(settings.currency);
   settings.reportingCurrency = normalizeCurrency(settings.reportingCurrency, '') || null;
   return settings;
@@ -1195,16 +1190,11 @@ export class Store extends EventTarget {
   }
 
   exportAll() {
-    // The feed's URL is the only thing keeping that calendar off the open web,
-    // so it is a credential, not a preference. An export is a file people mail
-    // to themselves and drop in cloud folders; a copy of the link has no
-    // business travelling in it.
-    const { feed, ...settings } = this.settings;
     return {
       app: 'contract-manager',
       version: 1,
       exportedAt: new Date().toISOString(),
-      settings,
+      settings: {...this.settings},
       // The trash is not part of your data: it is on its way out.
       contracts: this.contracts.map((c) => ({ ...c, documents: liveDocuments(c) })),
       contacts: this.contacts,
@@ -1252,12 +1242,7 @@ export class Store extends EventTarget {
     const settingsBefore = this.settings;
     const agreementsBefore = this.#contracts;
     const peopleBefore = this.#contacts;
-    // Whether a feed is published is a fact about this account's storage, not
-    // something a backup can restore. Taking the file's would resurrect a URL
-    // that no longer resolves, or — the dangerous way round — forget a live
-    // one, leaving it serving deadlines with nothing left on screen to revoke
-    // it with.
-    this.settings = normalizeSettings({ ...settings, feed: settingsBefore.feed });
+    this.settings = normalizeSettings(settings);
     this.#setContracts(agreements);
     this.#setContacts(people);
     this.#emit();

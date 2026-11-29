@@ -3,7 +3,7 @@ import { icon } from '../ui/icons.js';
 import { store, annualByCurrency, TRASH_DAYS } from '../lib/store.js';
 import { openTrash } from '../ui/trash.js';
 import { openCsvImport, openRestore } from '../ui/import.js';
-import { calendarFeedSection, downloadBookCalendar } from '../ui/calendar-settings.js';
+import { downloadBookCalendar } from '../ui/calendar-settings.js';
 import { applyTheme, currentTheme } from '../ui/theme.js';
 import { confirmDialog } from '../ui/modal.js';
 import { toast } from '../ui/toast.js';
@@ -15,23 +15,8 @@ import { openOnboarding } from '../ui/onboarding.js';
 import { avatar, field, textInput } from '../ui/bits.js';
 
 /** Confirm-and-sign-out, shared by Settings and the sidebar user block. */
-export async function confirmSignOut() {
-  if (import.meta.env?.PROD) return;
-  const ok = await confirmDialog({
-    title: 'Sign out?',
-    message: 'Your data stays safe in your Puter account.',
-    confirmLabel: 'Sign out',
-    danger: false,
-  });
-  if (!ok) return;
-  puter.auth.signOut();
-  location.reload();
-}
-
 export function settingsView() {
   const root = el('div.view');
-  // Inside a Puter app the platform owns the session — no sign-out.
-  const isApp = import.meta.env?.PROD || (typeof puter !== 'undefined' && puter.env === 'app');
 
   root.append(
     el('div.page-head', {},
@@ -43,7 +28,7 @@ export function settingsView() {
   );
 
   /* --- Account --- */
-  const username = store.user?.username || 'Puter user';
+  const username = store.user?.username || 'Guest';
   root.append(group('Account',
     el('div.user-chip', {},
       avatar(username),
@@ -56,7 +41,6 @@ export function settingsView() {
         // cut left "Synced with …" beside the Sign out button.
         el('div.row-sub.wrap', {}, 'Current workspace')
       ),
-      !isApp && el('button.btn.btn-ghost', { onclick: confirmSignOut }, 'Sign out')
     )
   ));
 
@@ -280,7 +264,6 @@ export function settingsView() {
 
   /* --- Calendar ---
      The one channel that reaches the user when the app is closed. */
-  const feedSection = import.meta.env?.PROD ? el('div') : calendarFeedSection();
   root.append(group('Calendar',
     el('p.about-text', { style: { marginBottom: '12px' } },
       'Renewal deadlines, notice dates and dated obligations, as calendar events with reminders 7 days and 1 day before.'),
@@ -288,7 +271,6 @@ export function settingsView() {
       html: icon('calendar', 15, 2),
       onclick: downloadBookCalendar,
     }, ' Download .ics'),
-    el('div', { style: { marginTop: '16px' } }, feedSection)
   ));
 
   /* --- Data --- */
@@ -307,20 +289,6 @@ export function settingsView() {
       !import.meta.env?.PROD && settingRow('undo', 'Restore from a backup',
         'Read a JSON file this app exported, replacing what is here now.', openRestore),
       trashRow(),
-      // Shown only once the permission exists, like the sample-data row below:
-      // the one thing this app sends out of the user's own cloud has to be
-      // takeable back, and somewhere they can find it.
-      store.settings.ocrConsent
-        ? settingRow('sparkle', 'Ask before AI reads a scan',
-          'Scanned documents with no text in them are currently read by Puter\'s AI without asking each time.', async () => {
-            try {
-              await store.updateSettings({ ocrConsent: false });
-              toast('You will be asked again next time');
-            } catch {
-              toast('Could not save. Check your connection', { icon: 'wifiOff' });
-            }
-          })
-        : null,
       import.meta.env?.PROD ? null : store.settings.sampleData
         ? settingRow('sparkle', 'Wipe sample data', 'Remove the demo contracts and start with your own.', async () => {
           const ok = await confirmDialog({
@@ -361,16 +329,7 @@ export function settingsView() {
   store.addEventListener('change', onStoreChange);
   root.destroy = () => {
     store.removeEventListener('change', onStoreChange);
-    feedSection.destroy?.();
   };
-
-  /* --- About --- */
-  if (!import.meta.env?.PROD) root.append(group('About',
-    el('p.about-text', {},
-      'Contract Manager stores everything in your own Puter cloud: nothing is sent anywhere else. Obligation extraction sends the text you give it to the AI; a scan with no text in it is sent as page images, and only once you have agreed to that. Built on ',
-      el('a', { href: 'https://developer.puter.com', target: '_blank', rel: 'noopener' }, 'Puter'),
-      '.')
-  ));
 
   function group(title, ...children) {
     return el('section.card', {},

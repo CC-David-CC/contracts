@@ -2,7 +2,7 @@
 
 The silo imports src/contracts from HeyPuter/everything at 4942b165249ac1bec4109063cee242824877309e with the MIT license, dependency lock, and packaged notices. Run npm ci, npm test -- --maxWorkers=2 --testTimeout=30000 and npm run build.
 
-A .contractbook holds the native versioned contract-manager backup, including trash, obligations, renewal terms, contacts and the bytes of referenced documents. The editor validates identifiers, attachment locations, end dates and contact references before opening a replacement. webos/index.mjs uses the WebOS mount contract. mountFramedJsonProject installs private Web Storage before the native editor runs and projectAttachments restores document bytes. Files handles workspace identity, guest lifetime and accepted revisions. Online OCR, AI interpretation, shared calendar feeds and signature collection are separate candidates. Local calendar downloads and manual obligation tracking remain available. Legal Case Management overlaps document handling.
+A .contractbook holds the native versioned contract-manager backup, including trash, obligations, renewal terms, contacts and the bytes of referenced documents. The editor validates identifiers, attachment locations, end dates and contact references before opening a replacement. webos/index.mjs uses the WebOS mount contract. mountFramedJsonProject installs private Web Storage before the native editor runs and projectAttachments restores document bytes. Files handles workspace identity, guest lifetime and accepted revisions. PDF preview uses packaged local resources. Download calendar files and track obligations manually. Legal Case Management overlaps document handling.
 
 ## Physical phone replay
 
