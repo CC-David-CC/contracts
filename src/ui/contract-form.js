@@ -22,6 +22,9 @@ export function openContractForm({ contract = null, contactId = null, onSaved = 
   });
   const type = select(CONTRACT_TYPES, contract?.type || 'service');
   const status = select(CONTRACT_STATUSES, contract?.status || 'active');
+  const locations = store.settings.locations.map(({id, name, timeZone}) => ({value: id, label: `${name} (${timeZone})`}));
+  const location = select([{ value: '', label: 'Browser calendar' }, ...locations], contract?.locationId || '');
+  location.name = 'contract-location';
 
   /* Counterparty select rebuilds after inline contact creation. */
   const contactSel = el('select.select');
@@ -124,6 +127,7 @@ export function openContractForm({ contract = null, contactId = null, onSaved = 
         type: type.value,
         status: status.value,
         contactId: contactSel.value || null,
+        locationId: location.value || null,
         value: value.value === '' ? null : Number(value.value),
         currency: normalizeCurrency(currency.value, contract?.currency || store.settings.currency),
         billing: billing.value,
@@ -187,6 +191,7 @@ export function openContractForm({ contract = null, contactId = null, onSaved = 
       field('Start date', startDate, { grow: true }),
       field('End date', endDate, { grow: true, hint: endHint })
     ),
+    field('Location', location, { hint: 'Add locations in Reports. The location sets the calendar for agreement dates.' }),
     el('div.field.switch-field', {},
       el('div', {},
         el('span.field-label', {}, 'Auto-renews'),

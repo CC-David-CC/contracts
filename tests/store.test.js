@@ -6,6 +6,7 @@ import {
 } from '../src/lib/store.js';
 import { sampleDataset } from '../src/lib/sample.js';
 import { validateContractBook } from '../src/lib/project.js';
+import { contractReport, reportCSV } from '../src/lib/report.js';
 import { addDays, addMonths, todayISO, needsAttention } from '../src/lib/dates.js';
 
 vi.mock('../src/lib/workspace.js', () => ({
@@ -981,6 +982,41 @@ describe('Store CRUD (mocked Puter)', () => {
   });
 
   /* --- renewal decisions --- */
+
+  it('reports and reconciles each agreement against its own calendar and currency', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-01T00:30:00Z'));
+      const west = await store.addLocation('Los Angeles', 'America/Los_Angeles');
+      const east = await store.addLocation('Tokyo', 'Asia/Tokyo');
+      await expect(store.addLocation('tokyo', 'Asia/Tokyo')).rejects.toThrow('already exists');
+      await expect(store.addLocation('Unknown', 'No/Such_Zone')).rejects.toThrow('IANA time zone');
+      const a = await store.addContract(contract({ title: '=West', locationId: west.id,
+        endDate: '2026-11-30', obligations: [{ text: 'West report', due: '2026-11-30' }] }));
+      const b = await store.addContract(contract({ title: 'East', locationId: east.id, currency: 'JPY', value: 10000,
+        endDate: '2026-12-01', obligations: [{ text: 'East report', due: '2026-11-30' }] }));
+      await store.recordDecision(a.id, { kind: 'notice-given', note: 'West notice' });
+      await store.recordDecision(b.id, { kind: 'notice-given', note: 'East notice' });
+      expect(store.contractById(a.id).decision.date).toBe('2026-11-30');
+      expect(store.contractById(b.id).decision.date).toBe('2026-12-01');
+      const report = contractReport(store.contracts, store.settings.locations);
+      expect([...report.totals]).toEqual([['JPY', 120000], ['USD', 1200]]);
+      expect(report.rows.map(({group, overdue}) => [group.today, overdue])).toEqual([['2026-12-01', 1], ['2026-11-30', 0]]);
+      expect(reportCSV(contractReport(store.contracts, store.settings.locations, west.id).rows)).toContain('"\'=West"');
+      expect(allObligations(store.contracts).map(({daysLeft}) => daysLeft)).toEqual([-1, 0]);
+      const backup = store.projectBackup();
+      expect(() => validateContractBook(backup)).not.toThrow();
+      backup.contracts[0].timeZone = 'America/Los_Angeles';
+      expect(() => validateContractBook(backup)).toThrow('Invalid agreement location or time zone');
+
+      vi.setSystemTime(new Date('2026-12-01T08:30:00Z'));
+      await store.reconcileTerms();
+      expect(store.contractById(a.id)).toMatchObject({ status: 'terminated', termHistory: [{ note: 'West notice' }] });
+      expect(store.contractById(b.id).status).toBe('active');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it('validates saved terms, renewal decisions and recurring obligations before reopening', async () => {
     const today = todayISO();

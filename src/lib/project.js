@@ -1,4 +1,4 @@
-import { DECISION_KINDS, isTermEnd, isValidISO } from './dates.js';
+import { DECISION_KINDS, isLocationTimeZone, isTermEnd, isValidISO } from './dates.js';
 import { TERM_ENDINGS, repeatMonths } from './store.js';
 
 function recordIds(rows, label) {
@@ -62,10 +62,22 @@ export function validateContractBook(backup) {
   if (backup?.app !== 'contract-manager' || backup.version !== 1 || !backup.settings
     || typeof backup.settings !== 'object' || Array.isArray(backup.settings)) throw Error('Invalid contract backup.');
   const contacts = recordIds(backup.contacts, 'contact');
+  const locations = backup.settings.locations === undefined ? [] : backup.settings.locations;
+  recordIds(locations, 'location');
+  const zones = new Map();
+  const names = new Set();
+  for (const {id, name, timeZone} of locations) {
+    if (typeof name !== 'string' || !name.trim() || name !== name.trim() || name.length > 80
+      || names.has(name.toLowerCase()) || !isLocationTimeZone(timeZone)) throw Error('Invalid contract location or time zone.');
+    names.add(name.toLowerCase());
+    zones.set(id, timeZone);
+  }
   recordIds(backup.contracts, 'agreement');
   for (const contract of backup.contracts) {
     if (typeof contract.title !== 'string' || !contract.title.trim()
       || (contract.contactId && !contacts.has(contract.contactId))) throw Error('Invalid agreement contact or title.');
+    if (contract.locationId ? !zones.has(contract.locationId) || zones.get(contract.locationId) !== contract.timeZone
+      : contract.timeZone != null) throw Error('Invalid agreement location or time zone.');
     recordIds(contract.documents, 'attachment');
     recordIds(contract.obligations, 'obligation');
     validateTerms(contract);

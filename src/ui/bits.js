@@ -95,7 +95,7 @@ export function ownerBadge(owner) {
  * meaningless on the contract's own page, essential in the global list.
  */
 export function obligationRow(contract, ob, {
-  withContract = false, onToggle = null, onEdit = null, onDelete = null, today = todayISO(),
+  withContract = false, onToggle = null, onEdit = null, onDelete = null, today = todayISO(contract.timeZone),
 } = {}) {
   const id = `ob-${ob.id}`;
   const daysLeft = isValidISO(ob.due) ? daysBetween(today, ob.due) : null;

@@ -16,7 +16,7 @@ const contactNameFor = (contract) => {
 };
 
 /** The whole book as one calendar. */
-export function bookCalendar({ today = todayISO(), name = 'Contract deadlines' } = {}) {
+export function bookCalendar({ today, name = 'Contract deadlines' } = {}) {
   const events = bookEvents(store.contracts, {
     today,
     baseUrl: appBaseUrl(),
@@ -26,7 +26,7 @@ export function bookCalendar({ today = todayISO(), name = 'Contract deadlines' }
 }
 
 /** One contract as its own small calendar. */
-export function singleContractCalendar(contract, { today = todayISO() } = {}) {
+export function singleContractCalendar(contract, { today } = {}) {
   const events = contractEvents(contract, {
     today,
     baseUrl: appBaseUrl(),

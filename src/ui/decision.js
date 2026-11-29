@@ -53,11 +53,12 @@ export function openDecisionSheet(contract, info) {
     placeholder: 'e.g. emailed Maya, cancellation confirmed',
     maxLength: 500,
   });
-  const snoozeUntilLimit = snoozeLimit(info);
+  const today = todayISO(contract.timeZone);
+  const snoozeUntilLimit = snoozeLimit(info, today);
   const untilInput = textInput({
     type: 'date',
-    value: info.decision?.until || defaultSnooze(info),
-    min: addDays(todayISO(), 1),
+    value: info.decision?.until || defaultSnooze(info, today),
+    min: addDays(today, 1),
     max: snoozeUntilLimit,
   });
   const extras = el('div');
@@ -183,14 +184,13 @@ export function openDecisionSheet(contract, info) {
  * a promise to ask after the renewal already happened. Null when that day has
  * gone, where being asked again is only a reminder to record what happened.
  */
-function snoozeLimit(info, today = todayISO()) {
+function snoozeLimit(info, today) {
   const earliest = addDays(today, 1);
   return isValidISO(info.date) && info.date >= earliest ? info.date : null;
 }
 
 /** Snoozing defaults to just after the notice deadline, or a week out. */
-function defaultSnooze(info) {
-  const today = todayISO();
+function defaultSnooze(info, today) {
   const limit = snoozeLimit(info, today);
   const wanted = isValidISO(info.noticeDate) && info.noticeDaysLeft > 1
     ? addDays(info.noticeDate, -1)

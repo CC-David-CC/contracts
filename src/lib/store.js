@@ -20,7 +20,7 @@ import { projectFiles, projectSettings, projectUser } from './workspace.js';
 import { uid } from './util.js';
 import {
   todayISO, renewalInfo, isValidISO, daysBetween, addMonths, completedTerms, nextTermEnd,
-  agreementEnd, DECISION_KINDS, ENDING_DECISIONS,
+  agreementEnd, DECISION_KINDS, ENDING_DECISIONS, isLocationTimeZone,
 } from './dates.js';
 import { normalizeCurrency } from './money.js';
 
@@ -110,7 +110,7 @@ export function searchContracts(contracts, query, contactsById = new Map()) {
  * Active contracts whose next term end falls within `days`, nearest first.
  * Each entry carries its renewalInfo so views never recompute it.
  */
-export function upcomingRenewals(contracts, { days = 90, today = todayISO() } = {}) {
+export function upcomingRenewals(contracts, { days = 90, today } = {}) {
   return contracts
     .map((contract) => ({ contract, info: renewalInfo(contract, today) }))
     .filter(({ info }) => info.date && info.daysLeft !== null
@@ -167,7 +167,7 @@ export function withinSeries(repeat, index, contract = null) {
     // contract the moment it reached the renewal date: ticking off that month
     // marked the whole duty done, and the payment nobody was reminded about
     // was the one after it.
-    const end = agreementEnd(contract);
+    const end = contract.status === 'terminated' ? endedOn(contract) : agreementEnd(contract);
     if (end && due > end) return false;
   }
   return true;
@@ -214,16 +214,17 @@ export function rewindOccurrence(ob) {
  * This is the whole list; `dueObligations` is the near-term slice of it that
  * the dashboard and its counters use.
  */
-export function allObligations(contracts, { today = todayISO(), includeDone = false } = {}) {
+export function allObligations(contracts, { today, includeDone = false } = {}) {
   const out = [];
   for (const contract of contracts) {
     if (contract.status !== 'active') continue;
+    const localDay = today ?? todayISO(contract.timeZone);
     for (const ob of contract.obligations || []) {
       if (ob.done && !includeDone) continue;
       out.push({
         contract,
         obligation: ob,
-        daysLeft: isValidISO(ob.due) ? daysBetween(today, ob.due) : null,
+        daysLeft: isValidISO(ob.due) ? daysBetween(localDay, ob.due) : null,
       });
     }
   }
@@ -239,7 +240,7 @@ export function allObligations(contracts, { today = todayISO(), includeDone = fa
 }
 
 /** Open obligations that are overdue or due within `days`, most urgent first. */
-export function dueObligations(contracts, { days = 30, today = todayISO() } = {}) {
+export function dueObligations(contracts, { days = 30, today } = {}) {
   return allObligations(contracts, { today })
     .filter(({ daysLeft }) => daysLeft !== null && daysLeft <= days);
 }
@@ -260,7 +261,7 @@ export function annualByCurrency(contracts) {
 }
 
 /** Dashboard numbers, one pass. */
-export function contractStats(contracts, today = todayISO()) {
+export function contractStats(contracts, today) {
   const stats = {
     active: 0, expiring60: 0, openObligations: 0, annualByCurrency: {}, expired: 0,
   };
@@ -333,6 +334,8 @@ function normalizeContract(data) {
     id,
     title: String(data.title || '').trim() || 'Untitled contract',
     contactId: data.contactId || null,
+    locationId: data.locationId || null,
+    timeZone: isLocationTimeZone(data.timeZone) ? data.timeZone : null,
     type: CONTRACT_TYPES.some((t) => t.value === data.type) ? data.type : 'other',
     status: CONTRACT_STATUSES.some((s) => s.value === data.status) ? data.status : 'active',
     value: Number.isFinite(Number(data.value)) && data.value !== '' && data.value !== null
@@ -436,14 +439,14 @@ function normalizeTermHistory(data) {
  * Pure, so the whole thing is testable without a clock or a network.
  * Returns null when there is nothing to do.
  */
-export function termReconciliation(contract, today = todayISO()) {
+export function termReconciliation(contract, today = todayISO(contract.timeZone)) {
   if (contract.status !== 'active') return null;
   const done = completedTerms(contract, today);
   if (!done.length) return null;
 
   const decision = contract.decision?.kind ? contract.decision : null;
   const history = normalizeTermHistory(contract.termHistory);
-  const known = new Set(history.map((t) => t.end));
+  const known = new Map(history.map((t) => [t.end, t]));
   const additions = [];
   let endsHere = false;
 
@@ -451,15 +454,16 @@ export function termReconciliation(contract, today = todayISO()) {
     const byDecision = !!decision && decision.forTermEnd === term.end
       && ENDING_DECISIONS.includes(decision.kind);
     if (byDecision) endsHere = true;
-    if (!known.has(term.end)) {
+    if (!known.has(term.end) || byDecision) {
+      const previous = known.get(term.end);
       additions.push({
-        start: term.start,
+        start: previous ? previous.start : term.start,
         end: term.end,
         ended: byDecision
           ? (decision.kind === 'notice-given' ? 'notice-given' : 'expired')
           : (contract.autoRenew ? 'renewed' : 'expired'),
-        value: contract.value,
-        currency: contract.currency,
+        value: previous ? previous.value : contract.value,
+        currency: previous ? previous.currency : contract.currency,
         note: byDecision ? decision.note || '' : '',
         recordedAt: Date.now(),
       });
@@ -478,7 +482,10 @@ export function termReconciliation(contract, today = todayISO()) {
   if (!additions.length && !endsHere && !staleDecision) return null;
 
   const patch = {};
-  if (additions.length) patch.termHistory = normalizeTermHistory([...history, ...additions]);
+  if (additions.length) {
+    for (const term of additions) known.set(term.end, term);
+    patch.termHistory = normalizeTermHistory([...known.values()]);
+  }
   if (endsHere) patch.status = 'terminated';
   if (staleDecision) patch.decision = null;
   return patch;
@@ -594,6 +601,7 @@ const DEFAULT_SETTINGS = {
   // ({ EUR: { rate: 1.08, at: '2026-08-06' } }, read as 1 EUR = 1.08 <code>).
   reportingCurrency: null,
   rates: {},
+  locations: [],
 };
 
 /**
@@ -607,6 +615,7 @@ function normalizeSettings(data) {
   delete settings.ocrConsent;
   settings.currency = normalizeCurrency(settings.currency);
   settings.reportingCurrency = normalizeCurrency(settings.reportingCurrency, '') || null;
+  settings.locations = Array.isArray(settings.locations) ? settings.locations : [];
   return settings;
 }
 
@@ -747,8 +756,24 @@ export class Store extends EventTarget {
     return this.contracts.find((c) => c.id === id) || null;
   }
 
+  async addLocation(name, timeZone) {
+    const label = String(name).trim();
+    if (!label || label.length > 80 || !isLocationTimeZone(timeZone)) throw Error('Enter a location name and IANA time zone.');
+    if (this.settings.locations.some((location) => location.name.toLowerCase() === label.toLowerCase())) {
+      throw Error('A location with that name already exists.');
+    }
+    const location = { id: uid(), name: label, timeZone };
+    await this.updateSettings({ locations: [...this.settings.locations, location] });
+    return location;
+  }
+
+  #withLocation(contract) {
+    const location = this.settings.locations.find(({id}) => id === contract.locationId);
+    return { ...contract, locationId: location?.id ?? null, timeZone: location?.timeZone ?? null };
+  }
+
   async addContract(data) {
-    const contract = normalizeContract(data);
+    const contract = normalizeContract(this.#withLocation(data));
     this.#setContracts([contract, ...this.#contracts]);
     this.#emit();
     try {
@@ -764,7 +789,7 @@ export class Store extends EventTarget {
   async updateContract(id, patch) {
     const existing = this.contractById(id);
     if (!existing) throw new Error(`No contract ${id}`);
-    const updated = normalizeContract({ ...existing, ...patch, id, createdAt: existing.createdAt });
+    const updated = normalizeContract(this.#withLocation({ ...existing, ...patch, id, createdAt: existing.createdAt }));
     this.#setContracts(this.#contracts.map((c) => (c === existing ? updated : c)));
     this.#emit();
     try {
@@ -820,7 +845,7 @@ export class Store extends EventTarget {
     if (!DECISION_KINDS.includes(kind)) throw new Error(`Unknown decision ${kind}`);
     const decision = {
       kind, note, until,
-      date: todayISO(),
+      date: todayISO(contract.timeZone),
       forTermEnd: renewalInfo(contract).date,
     };
     // Deciding about a term that is already over closes it out immediately,
@@ -838,7 +863,7 @@ export class Store extends EventTarget {
    * completed term, close out contracts whose notice was given, and drop
    * decisions whose term is over.
    */
-  async reconcileTerms(today = todayISO()) {
+  async reconcileTerms(today) {
     const before = this.#contracts;
     let changed = false;
     const next = before.map((c) => {
@@ -926,7 +951,7 @@ export class Store extends EventTarget {
   async attachDocument(contractId, file) {
     if (!this.contractById(contractId)) throw new Error(`No contract ${contractId}`);
     const safeName = file.name.replace(/[/\\]/g, '_');
-    const path = `${docDir(contractId)}/${Date.now()}-${safeName}`;
+    const path = `${docDir(contractId)}/${uid()}-${safeName}`;
     await projectFiles().write(path, file, { createMissingParents: true });
     // Re-read after the upload: another attach may have landed during the
     // await, and building on the stale snapshot would drop its pointer.
@@ -1215,7 +1240,11 @@ export class Store extends EventTarget {
       ? list.filter((r) => r && typeof r === 'object' && !Array.isArray(r)) : []);
     // Deliberately not called `newContracts`/`newContacts`: one letter apart
     // is one typo away from writing the wrong list to the wrong file.
-    const agreements = records(contracts).map(normalizeContract);
+    const locations = mode === 'merge' ? this.settings.locations : normalizeSettings(settings).locations;
+    const agreements = records(contracts).map((data) => {
+      const location = locations.find((entry) => entry?.id === data.locationId);
+      return normalizeContract({ ...data, locationId: location?.id, timeZone: location?.timeZone });
+    });
     const people = records(contacts).map(normalizeContact);
 
     if (mode === 'merge') {

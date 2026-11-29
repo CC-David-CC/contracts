@@ -156,6 +156,7 @@ export function contractDetailView({ param }) {
     // which on an auto-renewing one is the last term recorded, not the first
     // term's end that `endDate` still holds.
     const ended = contract.status === 'terminated' ? endedOn(contract) : null;
+    const location = store.settings.locations.find(({id}) => id === contract.locationId);
     const facts = el('div.facts', {},
       fact('Counterparty', contact
         ? el('a.fact-link', { href: `#/contacts/${contact.id}` },
@@ -165,6 +166,7 @@ export function contractDetailView({ param }) {
         ? `${formatMoney(contract.value, contract.currency)} ${billingLabel(contract.billing)}`
         : el('span.muted', {}, 'Not set')),
       fact('Start date', contract.startDate ? formatDate(contract.startDate) : el('span.muted', {}, 'Not set')),
+      fact('Location', location ? `${location.name} (${location.timeZone})` : 'Browser calendar'),
       contract.status === 'terminated'
         ? fact('Ended', ended ? formatDate(ended) : el('span.muted', {}, 'Date not recorded'))
         : fact(rolled ? 'Current term ends' : 'End date',

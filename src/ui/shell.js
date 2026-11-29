@@ -16,6 +16,7 @@ import { contactsView } from '../views/contacts.js';
 import { renewalsView } from '../views/renewals.js';
 import { obligationsView } from '../views/obligations.js';
 import { settingsView } from '../views/settings.js';
+import { reportsView } from '../views/reports.js';
 
 const ROUTES = [
   { path: '/', label: 'Home', icon: 'dashboard', view: dashboardView },
@@ -23,6 +24,7 @@ const ROUTES = [
   { path: '/renewals', label: 'Renewals', icon: 'calendar-clock', view: renewalsView },
   { path: '/obligations', label: 'Obligations', icon: 'checklist', view: obligationsView },
   { path: '/contacts', label: 'Contacts', icon: 'users', view: contactsView },
+  { path: '/reports', label: 'Reports', icon: 'building', view: reportsView },
   { path: '/settings', label: 'Settings', icon: 'gear', view: settingsView },
 ];
 

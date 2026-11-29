@@ -11,8 +11,25 @@ export function dateToISO(d) {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
 
-export function todayISO() {
-  return dateToISO(new Date());
+const locationClocks = new Map();
+
+export function isLocationTimeZone(zone) {
+  if (typeof zone !== 'string' || !/^[A-Za-z][A-Za-z0-9_+/-]*$/.test(zone)) return false;
+  if (locationClocks.has(zone)) return true;
+  try {
+    locationClocks.set(zone, new Intl.DateTimeFormat('en-CA', {
+      timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
+    }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function todayISO(zone, now = new Date()) {
+  if (!isLocationTimeZone(zone)) return dateToISO(now);
+  const parts = Object.fromEntries(locationClocks.get(zone).formatToParts(now).map(({type, value}) => [type, value]));
+  return `${parts.year.padStart(4, '0')}-${parts.month}-${parts.day}`;
 }
 
 export function isValidISO(iso) {
@@ -146,7 +163,7 @@ export function isTermEnd(contract, date) {
  * Oct 15 left the contract reporting Sep 1 as its end, closing every
  * "until the contract ends" obligation series at the wrong date.
  */
-export function nextTermEnd(contract, today = todayISO()) {
+export function nextTermEnd(contract, today = todayISO(contract.timeZone)) {
   const end = contract.endDate;
   if (!isValidISO(end)) return null;
   const last = ENDING_DECISIONS.includes(contract.decision?.kind)
@@ -173,7 +190,7 @@ export function nextTermEnd(contract, today = todayISO()) {
  * Null means "no known end", which is the honest answer for an evergreen
  * agreement and for one that keeps rolling forward.
  */
-export function agreementEnd(contract, today = todayISO()) {
+export function agreementEnd(contract, today = todayISO(contract.timeZone)) {
   const end = nextTermEnd(contract, today);
   if (!end || !contract.autoRenew) return end;
   const last = ENDING_DECISIONS.includes(contract.decision?.kind)
@@ -186,7 +203,7 @@ export function agreementEnd(contract, today = todayISO()) {
  * One entry per crossed boundary, so a contract nobody opened for three years
  * still gets its three renewals recorded.
  */
-export function completedTerms(contract, today = todayISO()) {
+export function completedTerms(contract, today = todayISO(contract.timeZone)) {
   const end = contract.endDate;
   if (!isValidISO(end) || daysBetween(today, end) >= 0) return [];
   const first = isValidISO(contract.startDate) ? contract.startDate : null;
@@ -219,7 +236,7 @@ export function completedTerms(contract, today = todayISO()) {
  * is open (or, for fixed terms, the heads-up window before expiry).
  * 'soon' means the term ends within `soonDays`.
  */
-export function renewalInfo(contract, today = todayISO(), soonDays = 60) {
+export function renewalInfo(contract, today = todayISO(contract.timeZone), soonDays = 60) {
   const none = { decision: null, handled: false };
   if (contract.status === 'terminated' || contract.status === 'draft') {
     return { phase: 'none', date: null, daysLeft: null, noticeDate: null, noticeDaysLeft: null, ...none };

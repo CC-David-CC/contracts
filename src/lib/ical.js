@@ -155,7 +155,7 @@ function contextLines(contract, contactName) {
  * from the past is, because a calendar full of last year's renewals is noise.
  */
 export function contractEvents(contract, {
-  today = todayISO(),
+  today = todayISO(contract.timeZone),
   baseUrl = '',
   terms = 3,
   occurrences = 6,
