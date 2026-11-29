@@ -6,6 +6,7 @@ import {
 import { renewalInfo, formatDate, relativeDays, dateToISO, needsAttention } from '../lib/dates.js';
 import { openDecisionSheet, decisionSummary } from '../ui/decision.js';
 import { hasCalendarEvents } from '../lib/ical.js';
+import { isPdfDoc, isImageDoc } from '../lib/doctext.js';
 import { openDocumentPreview } from '../ui/doc-preview.js';
 import { singleContractCalendar, calendarFilename, appBaseUrl } from '../lib/calendar.js';
 import { formatMoney, formatBytes, downloadBlob, DOT, joinDot } from '../lib/util.js';

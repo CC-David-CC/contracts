@@ -79,4 +79,3 @@ export async function renderPdfPage(pdf, pageNumber, { scale = 1.5, canvas = nul
   await page.render({ canvasContext: target.getContext('2d'), viewport }).promise;
   return target;
 }
-

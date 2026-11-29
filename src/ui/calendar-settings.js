@@ -12,4 +12,3 @@ export function downloadBookCalendar() {
   downloadBlob(new Blob([text], { type: 'text/calendar;charset=utf-8' }), calendarFilename('contract-deadlines'));
   toast(`${count} deadline${count === 1 ? '' : 's'} exported`, { icon: 'calendar' });
 }
-

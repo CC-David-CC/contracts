@@ -27,4 +27,3 @@ describe('document kinds', () => {
 
 
 });
-
