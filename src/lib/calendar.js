@@ -64,7 +64,7 @@ export function calendarFilename(title = null) {
 /* ------------------------------------------------------------------ */
 
 export function feedSupported() {
-  return typeof puter !== 'undefined' && !!puter.hosting?.create;
+  return !import.meta.env?.PROD && typeof puter !== 'undefined' && !!puter.hosting?.create;
 }
 
 async function writeFeedFile() {
@@ -92,7 +92,7 @@ export async function publishFeed() {
 
 /** Rewrite the file so subscribers see the current deadlines. */
 export async function refreshFeed() {
-  if (!store.settings.feed) return 0;
+  if (import.meta.env?.PROD || !store.settings.feed) return 0;
   return writeFeedFile();
 }
 
@@ -122,6 +122,7 @@ function isAlreadyGone(err) {
  * succeeded once could never be finished.
  */
 export async function revokeFeed() {
+  if (import.meta.env?.PROD) throw Error('Published calendars are unavailable in WebOS.');
   const feed = store.settings.feed;
   if (feed?.subdomain && !feedSupported()) throw new Error('Hosting is not available');
   const [, site] = await Promise.allSettled([

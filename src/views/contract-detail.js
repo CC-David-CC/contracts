@@ -250,7 +250,7 @@ export function contractDetailView({ param }) {
       el('div.card-head', {},
         el('h2.card-title', {}, `Obligations${open.length ? ` (${open.length} open)` : ''}`),
         el('div.row', {},
-          el('button.btn.btn-ghost.btn-compact', {
+          !import.meta.env?.PROD && el('button.btn.btn-ghost.btn-compact', {
             html: icon('sparkle', 14, 2),
             onclick: () => openExtractModal(contract),
           }, ' Extract with AI'),
@@ -600,7 +600,7 @@ export function contractDetailView({ param }) {
 
     if (!docs.length) {
       section.append(el('p.quiet-note', {},
-        'Attach the signed agreement, amendments, and related files. They are stored in your Puter cloud.'));
+        'Attach the signed agreement, amendments, and related files. They are saved with this contract book.'));
       return section;
     }
 

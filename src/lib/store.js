@@ -16,6 +16,7 @@
  * to the FS and only referenced from the contract.
  */
 
+import { projectFiles, projectSettings, projectUser } from './workspace.js';
 import { uid } from './util.js';
 import {
   todayISO, renewalInfo, isValidISO, daysBetween, addMonths, completedTerms, nextTermEnd,
@@ -624,7 +625,7 @@ export function isMissingFileError(err) {
 
 async function readJSON(path, fallback) {
   try {
-    const blob = await puter.fs.read(path);
+    const blob = await projectFiles().read(path);
     const text = await blob.text();
     return text.trim() ? JSON.parse(text) : fallback;
   } catch (err) {
@@ -672,10 +673,10 @@ export class Store extends EventTarget {
 
   async init() {
     const [settings, contractList, contactList, user] = await Promise.all([
-      puter.kv.get(KV_SETTINGS),
+      projectSettings().get(KV_SETTINGS),
       readJSON(CONTRACTS_PATH, []),
       readJSON(CONTACTS_PATH, []),
-      Promise.resolve(puter.auth.getUser()).catch(() => null),
+      Promise.resolve(projectUser()).catch(() => null),
     ]);
     this.settings = normalizeSettings(settings);
     this.#setContracts(Array.isArray(contractList) ? contractList : []);
@@ -709,7 +710,7 @@ export class Store extends EventTarget {
    */
   #persist(path, read) {
     return this.#enqueue(path, () =>
-      puter.fs.write(path, JSON.stringify(read()), { createMissingParents: true }));
+      projectFiles().write(path, JSON.stringify(read()), { createMissingParents: true }));
   }
 
   /* Deleted records are part of the file: the trash outlives a reload. */
@@ -735,7 +736,7 @@ export class Store extends EventTarget {
     this.settings = next;
     this.#emit();
     try {
-      await puter.kv.set(KV_SETTINGS, this.settings);
+      await projectSettings().set(KV_SETTINGS, this.settings);
     } catch (err) {
       if (this.settings === next) {
         this.settings = prev;
@@ -931,13 +932,13 @@ export class Store extends EventTarget {
     if (!this.contractById(contractId)) throw new Error(`No contract ${contractId}`);
     const safeName = file.name.replace(/[/\\]/g, '_');
     const path = `${docDir(contractId)}/${Date.now()}-${safeName}`;
-    await puter.fs.write(path, file, { createMissingParents: true });
+    await projectFiles().write(path, file, { createMissingParents: true });
     // Re-read after the upload: another attach may have landed during the
     // await, and building on the stale snapshot would drop its pointer.
     const contract = this.contractById(contractId);
     if (!contract) {
       // Deleted while uploading; don't leave the file orphaned.
-      puter.fs.delete(path).catch(() => {});
+      projectFiles().delete(path).catch(() => {});
       throw new Error(`No contract ${contractId}`);
     }
     const doc = {
@@ -950,14 +951,14 @@ export class Store extends EventTarget {
       });
     } catch (err) {
       // The pointer was never saved; don't leave the uploaded file orphaned.
-      puter.fs.delete(path).catch(() => {});
+      projectFiles().delete(path).catch(() => {});
       throw err;
     }
     return doc;
   }
 
   async readDocument(doc) {
-    return puter.fs.read(doc.path);
+    return projectFiles().read(doc.path);
   }
 
   /** To the trash, file included: the only copy of a signed PDF may be here. */
@@ -1181,13 +1182,17 @@ export class Store extends EventTarget {
     }
     for (const c of contracts) {
       if ((c.documents || []).length) {
-        puter.fs.delete(docDir(c.id), { recursive: true }).catch(() => {});
+        projectFiles().delete(docDir(c.id), { recursive: true }).catch(() => {});
       }
     }
-    for (const { doc } of documents) puter.fs.delete(doc.path).catch(() => {});
+    for (const { doc } of documents) projectFiles().delete(doc.path).catch(() => {});
   }
 
   /* --- bulk (sample data, export) --- */
+
+  projectBackup() {
+    return structuredClone({...this.exportAll(), contracts:this.#contracts, contacts:this.#contacts});
+  }
 
   exportAll() {
     // The feed's URL is the only thing keeping that calendar off the open web,
@@ -1258,7 +1263,7 @@ export class Store extends EventTarget {
     this.#emit();
     try {
       await Promise.all([
-        puter.kv.set(KV_SETTINGS, this.settings),
+        projectSettings().set(KV_SETTINGS, this.settings),
         this.#saveContracts(),
         this.#saveContacts(),
       ]);

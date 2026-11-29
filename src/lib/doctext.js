@@ -78,7 +78,11 @@ export function loadPdfjs() {
 export async function openPdf(blob) {
   const pdfjs = await loadPdfjs();
   const data = new Uint8Array(await blob.arrayBuffer());
-  return pdfjs.getDocument({ data, isEvalSupported: false }).promise;
+  const resources = import.meta.env?.PROD ? Object.fromEntries(
+    Object.entries({cMapUrl:'cmaps',standardFontDataUrl:'standard_fonts',wasmUrl:'wasm',iccUrl:'iccs'})
+      .map(([key,folder])=>[key,new URL('./pdfjs/'+folder+'/',document.baseURI).href])
+  ) : {};
+  return pdfjs.getDocument({ data, ...resources, isEvalSupported: false }).promise;
 }
 
 /**
@@ -155,6 +159,7 @@ function canvasToBlob(canvas) {
 /* ------------------------------------------------------------------ */
 
 async function ocrBlob(blob) {
+  if (import.meta.env?.PROD) throw Error('Online OCR is unavailable in WebOS.');
   const result = await puter.ai.img2txt(blob);
   return typeof result === 'string' ? result : String(result?.text ?? '');
 }

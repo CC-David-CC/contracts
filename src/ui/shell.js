@@ -117,7 +117,7 @@ export function mountShell(appRoot) {
   }
 
   /* Sidebar (desktop) */
-  const isApp = typeof puter !== 'undefined' && puter.env === 'app';
+  const isApp = import.meta.env?.PROD || (typeof puter !== 'undefined' && puter.env === 'app');
   const username = store.user?.username || 'Puter user';
   const sidebarNav = el('div', { style: { display: 'contents' } });
   const sidebar = el('nav.sidebar', { 'aria-label': 'Main navigation' },

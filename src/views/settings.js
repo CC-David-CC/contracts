@@ -16,6 +16,7 @@ import { avatar, field, textInput } from '../ui/bits.js';
 
 /** Confirm-and-sign-out, shared by Settings and the sidebar user block. */
 export async function confirmSignOut() {
+  if (import.meta.env?.PROD) return;
   const ok = await confirmDialog({
     title: 'Sign out?',
     message: 'Your data stays safe in your Puter account.',
@@ -30,7 +31,7 @@ export async function confirmSignOut() {
 export function settingsView() {
   const root = el('div.view');
   // Inside a Puter app the platform owns the session — no sign-out.
-  const isApp = typeof puter !== 'undefined' && puter.env === 'app';
+  const isApp = import.meta.env?.PROD || (typeof puter !== 'undefined' && puter.env === 'app');
 
   root.append(
     el('div.page-head', {},
@@ -53,7 +54,7 @@ export function settingsView() {
         el('div.row-title', {}, username),
         // A sentence, and the only place it is said: on a phone the one-line
         // cut left "Synced with …" beside the Sign out button.
-        el('div.row-sub.wrap', {}, 'Synced with your Puter cloud')
+        el('div.row-sub.wrap', {}, 'Current workspace')
       ),
       !isApp && el('button.btn.btn-ghost', { onclick: confirmSignOut }, 'Sign out')
     )
@@ -279,7 +280,7 @@ export function settingsView() {
 
   /* --- Calendar ---
      The one channel that reaches the user when the app is closed. */
-  const feedSection = calendarFeedSection();
+  const feedSection = import.meta.env?.PROD ? el('div') : calendarFeedSection();
   root.append(group('Calendar',
     el('p.about-text', { style: { marginBottom: '12px' } },
       'Renewal deadlines, notice dates and dated obligations, as calendar events with reminders 7 days and 1 day before.'),
@@ -297,13 +298,13 @@ export function settingsView() {
   function renderDataRows() {
     clear(dataRows);
     append(dataRows, [
-      settingRow('download', 'Export everything', 'Contracts and contacts as a JSON file (documents stay in your cloud).', () => {
+      settingRow('download', 'Export everything', 'Contracts and contacts as a JSON file (attachments are included in the WebOS project file).', () => {
         const data = JSON.stringify(store.exportAll(), null, 2);
         downloadBlob(new Blob([data], { type: 'application/json' }), `contract-manager-export-${todayISO()}.json`);
       }),
       settingRow('upload', 'Import from a spreadsheet',
         'Bring in a CSV of contracts, mapping your columns to ours.', openCsvImport),
-      settingRow('undo', 'Restore from a backup',
+      !import.meta.env?.PROD && settingRow('undo', 'Restore from a backup',
         'Read a JSON file this app exported, replacing what is here now.', openRestore),
       trashRow(),
       // Shown only once the permission exists, like the sample-data row below:
@@ -320,7 +321,7 @@ export function settingsView() {
             }
           })
         : null,
-      store.settings.sampleData
+      import.meta.env?.PROD ? null : store.settings.sampleData
         ? settingRow('sparkle', 'Wipe sample data', 'Remove the demo contracts and start with your own.', async () => {
           const ok = await confirmDialog({
             title: 'Start fresh?',
@@ -364,7 +365,7 @@ export function settingsView() {
   };
 
   /* --- About --- */
-  root.append(group('About',
+  if (!import.meta.env?.PROD) root.append(group('About',
     el('p.about-text', {},
       'Contract Manager stores everything in your own Puter cloud: nothing is sent anywhere else. Obligation extraction sends the text you give it to the AI; a scan with no text in it is sent as page images, and only once you have agreed to that. Built on ',
       el('a', { href: 'https://developer.puter.com', target: '_blank', rel: 'noopener' }, 'Puter'),

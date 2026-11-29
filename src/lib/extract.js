@@ -104,6 +104,7 @@ function sanitize(list) {
  * Throws on transport errors; resolves [] when the model finds none.
  */
 export async function extractObligations(text) {
+  if (import.meta.env?.PROD) throw Error('AI extraction is unavailable in WebOS.');
   const response = await puter.ai.chat(buildExtractionPrompt(text));
   const content = typeof response === 'string' ? response : response?.message?.content;
   // Some providers return content as an array of blocks.

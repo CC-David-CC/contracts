@@ -1,0 +1,8 @@
+{
+  "id": "contracts",
+  "name": "Contracts",
+  "entry": "index.mjs",
+  "extension": ".contractbook",
+  "schema": "contracts/1",
+  "scopedStorage": true
+}
