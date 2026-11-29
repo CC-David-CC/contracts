@@ -478,7 +478,7 @@ export function termReconciliation(contract, today = todayISO()) {
   if (!additions.length && !endsHere && !staleDecision) return null;
 
   const patch = {};
-  if (additions.length) patch.termHistory = [...history, ...additions];
+  if (additions.length) patch.termHistory = normalizeTermHistory([...history, ...additions]);
   if (endsHere) patch.status = 'terminated';
   if (staleDecision) patch.decision = null;
   return patch;

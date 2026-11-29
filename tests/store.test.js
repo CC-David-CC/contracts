@@ -5,6 +5,7 @@ import {
   termReconciliation, occurrenceDue, repeatAnchor, advanceOccurrence, rewindOccurrence, endedOn,
 } from '../src/lib/store.js';
 import { sampleDataset } from '../src/lib/sample.js';
+import { validateContractBook } from '../src/lib/project.js';
 import { addDays, addMonths, todayISO, needsAttention } from '../src/lib/dates.js';
 
 vi.mock('../src/lib/workspace.js', () => ({
@@ -980,6 +981,34 @@ describe('Store CRUD (mocked Puter)', () => {
   });
 
   /* --- renewal decisions --- */
+
+  it('validates saved terms, renewal decisions and recurring obligations before reopening', async () => {
+    const today = todayISO();
+    const end = addDays(today, 20);
+    const c = await store.addContract(contract({ startDate: today, endDate: end }));
+    await store.addObligations(c.id, [{
+      text: 'Send operating report', due: addDays(today, 5), repeat: { every: 'monthly', count: 3 },
+    }]);
+    await store.recordDecision(c.id, { kind: 'notice-given', note: 'Notice recorded in the local book' });
+    const active = store.projectBackup();
+    expect(() => validateContractBook(active)).not.toThrow();
+    const badDecision = structuredClone(active);
+    badDecision.contracts[0].decision.forTermEnd = addDays(end, 1);
+    expect(() => validateContractBook(badDecision)).toThrow('Invalid renewal decision');
+    const badSchedule = structuredClone(active);
+    badSchedule.contracts[0].obligations[0].repeat.anchor = '2026-02-31';
+    expect(() => validateContractBook(badSchedule)).toThrow('Invalid recurring obligation schedule');
+
+    await store.reconcileTerms(addDays(end, 1));
+    const closed = store.projectBackup();
+    expect(closed.contracts[0]).toMatchObject({
+      status: 'terminated', decision: null,
+      termHistory: [{ start: today, end, ended: 'notice-given', note: 'Notice recorded in the local book' }],
+    });
+    expect(() => validateContractBook(closed)).not.toThrow();
+    closed.contracts[0].termHistory[0].start = addDays(end, 1);
+    expect(() => validateContractBook(closed)).toThrow('Invalid term history dates or order');
+  });
 
   it('records a decision against the term end in front of the user', async () => {
     const c = await store.addContract(contract({
