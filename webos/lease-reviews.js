@@ -50,7 +50,7 @@ export async function installLeaseReviews(studio, context, signal) {
     dialog.append(title,identity,message,body,close);
     studio.element.append(dialog);
     dialog.showModal();
-    const style = node('style', '.lease-reviews{box-sizing:border-box;width:min(48rem,96vw);max-height:90dvh;overflow:auto;padding:1rem;color:#182027;background:#fff}.lease-reviews p,.lease-reviews code,.lease-reviews label{overflow-wrap:anywhere}.lease-reviews label{display:block;margin:.6rem 0}.lease-reviews input,.lease-reviews select{box-sizing:border-box;max-width:100%}.lease-reviews button{min-height:38px;margin:.2rem}.lease-reviews canvas{display:block;max-width:100%;height:auto}.lease-reviews li{margin:.45rem 0}');
+    const style = node('style', '.lease-reviews{box-sizing:border-box;width:min(48rem,96vw);max-height:90dvh;overflow:auto;padding:1rem;color:#182027;background:#fff}.lease-reviews p,.lease-reviews code,.lease-reviews label{overflow-wrap:anywhere}.lease-reviews label{display:block;margin:.6rem 0}.lease-reviews input,.lease-reviews select{box-sizing:border-box;max-width:100%}.lease-reviews button{min-height:38px;margin:.2rem}.lease-reviews canvas{display:block;max-width:100%;height:auto}.lease-reviews .lease-page{max-width:100%;overflow:auto}.lease-reviews pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.45;font:inherit}.lease-reviews li{margin:.45rem 0}');
     dialog.append(style);
     let pdf, busy=false, reviews=[];
     function active() {
@@ -105,10 +105,29 @@ export async function installLeaseReviews(studio, context, signal) {
       if (!dialog.open || signal.aborted || !context.valid()) { await closePdf(loaded); active(); }
       pdf=loaded;
       let number=1;
-      const canvas=node('canvas'), info=node('p');
+      const canvas=node('canvas'), info=node('p'), viewport=node('div'), pageText=node('pre');
+      viewport.className='lease-page'; viewport.append(canvas); pageText.hidden=true;
+      let zoomed=false;
+      const zoom=button('Enlarge page',()=>{
+        zoomed=!zoomed; canvas.style.maxWidth=zoomed?'none':'100%';
+        zoom.textContent=zoomed?'Fit page':'Enlarge page';
+      });
+      const readText=actionButton('Read page text',async()=>{
+        if (pageText.hidden) {
+          const page=await pdf.getPage(number);
+          const content=await page.getTextContent();
+          active();
+          pageText.textContent=content.items.filter(item=>typeof item.str==='string')
+            .map(item=>item.str+(item.hasEOL?'\n':' ')).join('').trim() || 'This page has no text layer. Enlarge the page to inspect the image.';
+        }
+        pageText.hidden=!pageText.hidden;
+        readText.textContent=pageText.hidden?'Read page text':'Hide page text';
+        if (!pageText.hidden) pageText.scrollIntoView({block:'nearest'});
+      });
       const previous=actionButton('Previous page',async()=>{number--;await draw();});
       const next=actionButton('Next page',async()=>{number++;await draw();});
       async function draw() {
+        pageText.hidden=true; pageText.textContent=''; readText.textContent='Read page text';
         const page=await pdf.getPage(number), bounds=page.getViewport({scale:1});
         const scale=Math.min(1.35,1300/Math.max(bounds.width,bounds.height));
         await renderPdfPage(pdf,number,{canvas,scale});
@@ -116,7 +135,7 @@ export async function installLeaseReviews(studio, context, signal) {
         info.textContent='Page '+number+' of '+pdf.numPages;
         previous.disabled=number===1; next.disabled=number===pdf.numPages;
       }
-      body.append(info,canvas,previous,next);
+      body.append(info,zoom,readText,pageText,viewport,previous,next);
       await draw();
     }
     async function prepare(path) {
