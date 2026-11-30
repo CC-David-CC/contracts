@@ -1,0 +1,3 @@
+BEGIN;
+GRANT EXECUTE ON FUNCTION webos_contracts.open_book(text[],uuid,bigint) TO :"files_role";
+COMMIT;

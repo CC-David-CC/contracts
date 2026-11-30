@@ -7,6 +7,11 @@ from datetime import timezone
 from webos_storage.policy import Denied, exact, integer, parts
 
 
+def read_native_project(db, names, item, ordinal):
+    """Read this authenticated owner's exact Contracts revision through Files."""
+    return db.execute('SELECT webos_contracts.open_book(%s,%s,%s)', (names, item, ordinal)).fetchone()[0]
+
+
 def _identifier(value):
     if not isinstance(value, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', value):
         raise Denied('Invalid Contracts identifier')
