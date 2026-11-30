@@ -1,0 +1,5 @@
+BEGIN;
+GRANT EXECUTE ON FUNCTION webos_contracts.team_books(),webos_contracts.team_grants(uuid,text[]),
+    webos_contracts.share_book(uuid,text[],text,text,text),webos_contracts.take_book(uuid,uuid,text,uuid),
+    webos_contracts.copy_state(text[]),webos_contracts.submit_book(uuid,uuid,text[],text,text) TO :"files_role";
+COMMIT;

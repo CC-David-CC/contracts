@@ -41,3 +41,18 @@ Migrations 003 and 004 add relational storage for designated accounts on WebOS P
 Relations retain optional scalar metadata. Each stored scalar field belongs to the row identified by its key. The importer rejects unrecognized nested data. It checks the complete reconstructed value against the submitted project before acknowledging the revision. The Files reader supplies original JSON spelling, including numeric spelling and field order, and checks the resulting byte count and SHA-256 against the accepted revision. An identical PDF referenced by two documents shares content while retaining both document IDs. The runtime can call the scoped reader and existing Files operations. Operator enrollment and raw tables are restricted.
 
 The SQL integration test in `server/tests/contract_books.py` runs against a disposable migrated database using the actual Files role. It exercises ordered collections, JPY and USD values, location references, month-end recurrences, malformed imports, stale revisions, draft recovery, rename, move, account isolation and revoked access.
+
+## Team books
+
+In Contracts, open **Team books**. A manager can create a WebOS business, add a worker by their immutable account ID, then share the saved book with read or edit permission. Sharing covers the contact list and all attachments in that book. Keep material outside the intended sharing scope in a separate file.
+
+The worker selects **Save working copy**, opens it from My files and edits it in Contracts. Saving the copy changes the worker’s file. **Submit saved changes** updates the manager’s file if the worker has edit permission and the shared revision still matches. A conflict leaves both saved files available. The worker can take a fresh copy under another name and compare them. Removing book access or business membership prevents further transfers and submissions. Previously delivered copies stay in the recipient’s Files. Team editing gives no authority to sign another person’s lease review.
+
+| Relation | Key and dependency |
+| --- | --- |
+| Business membership and permissions | The existing WebOS `webos_teams.member` relation maps a business and immutable subject to their role. `webos_teams.project` binds a business project to the owner’s Files item. `webos_teams.project_grant` independently maps each member and project to a command. Contracts registers read-book and edit-book. An editable grant enables both commands. |
+| Shared book | A business and team project determine the in-document identity the manager chose. Source filenames, account names, roles and lists of workers are resolved from their owning relations. |
+| Working copy | Worker and personal Files item identify one checkout. Worker and request ID form an alternate key for retry. The row records the originating team project, its base ordinal and the filename requested on creation. A rename follows the immutable item; another checkout receives its own item. |
+| Contribution | Submitted book snapshot and base book snapshot identify one submission result. The result is a foreign key to the accepted book snapshot. All three reference existing relational book revisions. Their owners, file IDs and ordinals are resolved from those keys. The actual editor is recorded by the existing Files revision. These immutable receipts survive membership revocation and removing a source file from My files. |
+
+Apply migrations 005 and 006 after Contracts book migration 004 and WebOS team/grant migrations. Designated participants use existing Contracts, Files and WebOS team enrollment. Current membership, command grants, the owner’s file permissions, the source book identity and accepted revisions are checked inside each transfer or submission transaction.

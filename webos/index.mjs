@@ -13,8 +13,15 @@ export function mount(host) {
     studio.ready.then(async () => {
       const context = await host.storage.workspaceFileContext();
       if (!context.valid() || controller.signal.aborted) return;
-      const {installLeaseReviews} = await import('./native/lease-reviews.mjs');
-      await installLeaseReviews(studio, context, controller.signal);
+      const features = [
+        import('./native/lease-reviews.mjs').then(m=>m.installLeaseReviews(studio, context, controller.signal)),
+        import('./native/team-books.mjs').then(m=>m.installTeamBooks(studio, context, controller.signal)),
+      ];
+      for (const result of await Promise.allSettled(features)) {
+        if (result.status==='rejected' && !controller.signal.aborted && ![403,404].includes(result.reason.status)) {
+          console.warn('Contracts account feature unavailable.',result.reason.message);
+        }
+      }
     }).catch(error => {
       if (!controller.signal.aborted && ![403,404].includes(error.status)) console.warn('Lease reviews unavailable.',error.message);
     });
