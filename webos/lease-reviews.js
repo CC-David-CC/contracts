@@ -101,7 +101,7 @@ export async function installLeaseReviews(studio, context, signal) {
       body.append(items, actionButton('Refresh reviews',listing));
     }
     async function preview(bytes) {
-      const loaded=await openPdf(new Blob([bytes],{type:'application/pdf'}),new URL('.',import.meta.url).href);
+      const loaded=await openPdf(new Blob([bytes],{type:'application/pdf'}),import.meta.url);
       if (!dialog.open || signal.aborted || !context.valid()) { await closePdf(loaded); active(); }
       pdf=loaded;
       let number=1;
