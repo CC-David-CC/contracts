@@ -1,0 +1,6 @@
+BEGIN;
+GRANT USAGE ON SCHEMA webos_contracts TO :"files_role";
+GRANT EXECUTE ON FUNCTION webos_contracts.offer_lease(text[],text,text,text,text,integer,text),
+    webos_contracts.decide_lease(uuid,integer,text,text,text),webos_contracts.list_reviews(uuid,integer),
+    webos_contracts.review_pdf(uuid,integer,text) TO :"files_role";
+COMMIT;

@@ -22,7 +22,7 @@ export default defineConfig({
     },
   }],
 
-  build: { rollupOptions:{input:['index.html','native.html']},target: 'es2022', cssTarget: 'safari15' },
+  build: { rollupOptions:{input:['index.html','native.html','webos/lease-reviews.js'],preserveEntrySignatures:'strict',output:{entryFileNames:chunk=>chunk.name==='lease-reviews'?'lease-reviews.mjs':'assets/[name]-[hash].js'}},target: 'es2022', cssTarget: 'safari15' },
   test: {
     environment: 'node',
     include: ['tests/**/*.test.js'],

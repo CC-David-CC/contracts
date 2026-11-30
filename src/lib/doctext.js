@@ -39,12 +39,12 @@ export function loadPdfjs() {
 }
 
 /** An open pdf.js document, for text or for rendering pages. */
-export async function openPdf(blob) {
+export async function openPdf(blob, baseURL = document.baseURI) {
   const pdfjs = await loadPdfjs();
   const data = new Uint8Array(await blob.arrayBuffer());
   const resources = import.meta.env?.PROD ? Object.fromEntries(
     Object.entries({cMapUrl:'cmaps',standardFontDataUrl:'standard_fonts',wasmUrl:'wasm',iccUrl:'iccs'})
-      .map(([key,folder])=>[key,new URL('./pdfjs/'+folder+'/',document.baseURI).href])
+      .map(([key,folder])=>[key,new URL('./pdfjs/'+folder+'/',baseURL).href])
   ) : {};
   return pdfjs.getDocument({ data, ...resources, isEvalSupported: false }).promise;
 }
