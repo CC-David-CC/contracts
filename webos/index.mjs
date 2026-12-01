@@ -49,9 +49,16 @@ const projectStore = {
     for (let index = 0; index < bytes.length; index += 8192) {
       raw += String.fromCharCode(...bytes.subarray(index, index + 8192));
     }
-    return confirmedProject(await command(files, 'project-save', {
-      project, title, expectedRevision, data:btoa(raw),
-    }), project);
+    try {
+      return confirmedProject(await command(files, 'project-save', {
+        project, title, expectedRevision, data:btoa(raw),
+      }), project);
+    } catch (error) {
+      if (error?.status == null || error.status >= 500) {
+        throw Error('Contracts could not confirm the save. Your edits are still open.', {cause:error});
+      }
+      throw error;
+    }
   },
 };
 

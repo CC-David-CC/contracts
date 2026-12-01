@@ -14,8 +14,10 @@ function attachments(backup){
 }
 window.prepareWebOSProject=async(doc,identity,codec)=>{
   if(doc)validateContractBook(doc.backup);
+  // Keep the backup envelope stable across retries of the same edit.
+  const exportedAt=doc?.backup.exportedAt ?? new Date().toISOString();
   initialize(identity,doc?.backup,doc?codec.unpack(attachments(doc.backup),doc.files):new Map());
   await store.init();
   return {activate(change){applyTheme(store.settings.theme);history.replaceState(null,'',location.pathname+'#/contracts');mountShell(document.querySelector('#app'));store.addEventListener('change',change);},
-    async snapshot(){const backup=store.projectBackup();return {backup,files:await codec.pack(attachments(backup),path=>projectFiles().read(path))};}};
+    async snapshot(){const backup=store.projectBackup();backup.exportedAt=exportedAt;return {backup,files:await codec.pack(attachments(backup),path=>projectFiles().read(path))};}};
 };
