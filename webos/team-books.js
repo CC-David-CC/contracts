@@ -44,7 +44,7 @@ export async function installTeamBooks(studio, context, signal) {
       try {current();await work();}
       catch(error) {
         if (dialog.open && error.name!=='AbortError') status.textContent=error.status===409
-          ? 'A revision changed or that filename is taken. Your saved copy is in My files. Take a new copy to compare changes.'
+          ? 'A revision changed or that name is taken. Your saved copy is still available. Take a new copy to compare changes.'
           : error.status===403 ? 'Access refused. Refresh to see your current permissions.' : error.message;
       } finally {busy=false;body.inert=false;}
     }
@@ -53,19 +53,23 @@ export async function installTeamBooks(studio, context, signal) {
     }
     function sameBinding(expected) {
       const actual=studio.inspect();
-      if (actual.dirty || actual.path!==expected.path || actual.acceptedRevision!==expected.acceptedRevision)
+      if (actual.dirty || actual.path!==expected.path || actual.project!==expected.project ||
+          actual.acceptedRevision!==expected.acceptedRevision)
         throw Error('Save or reopen your book before continuing.');
     }
     async function show() {
       const {businesses,projects}=await request('team-list');
-      const binding=studio.inspect(), clean=binding.path && !binding.dirty && binding.acceptedRevision;
-      const working=clean ? (await request('team-copy',{path:binding.path})).copy : null;
+      const binding=studio.inspect();
+      const clean=(binding.project || binding.path) && !binding.dirty && binding.acceptedRevision;
+      const source=binding.project ? {book:binding.project} : {path:binding.path};
+      const command=action=>(binding.project ? 'team-app-' : 'team-')+action;
+      const working=clean ? (await request(command('copy'),source)).copy : null;
       body.replaceChildren();
       if (working) {
         body.append(element('h3',working.name),element('p','This working copy is based on shared revision '+working.baseRevision+'.'));
         if (working.permission==='edit') body.append(button('Submit saved changes',async()=>{
           sameBinding(binding);
-          const result=await request('team-submit',{business:working.business,project:working.project,path:binding.path,
+          const result=await request(command('submit'),{business:working.business,project:working.project,...source,
             revision:binding.acceptedRevision,baseRevision:working.baseRevision});
           await show();status.textContent='Shared book accepted revision '+result.acceptedRevision+'.';
         }));
@@ -75,11 +79,17 @@ export async function installTeamBooks(studio, context, signal) {
         body.append(element('h3','Books shared with you'));
         for (const p of projects) {
           const entry=element('div'), name=element('input'), key=crypto.randomUUID();
-          name.value=p.name.replace(/\.contractbook$/i,'')+' working copy.contractbook';
+          name.value=p.catalog ? [...p.name].slice(0,100).join('')+' working copy'
+            : p.name.replace(/\.contractbook$/i,'')+' working copy.contractbook';
           const business=businesses.find(b=>b.id===p.business)?.name;
           entry.append(element('p',[business,p.name,p.permission==='edit'?'Can edit':'Can read'].filter(Boolean).join(' · ')),
-            field('Working copy filename',name),button('Save working copy',async()=>{
+            field(p.catalog?'Working copy name':'Working copy filename',name),button('Save working copy',async()=>{
               const filename=name.value.trim();
+              if (p.catalog) {
+                await request('team-app-take',{business:p.business,project:p.project,title:filename,requestId:key});
+                status.textContent='Saved '+filename+' in Contracts. Use Open to continue.';
+                return;
+              }
               const result=await request('team-take',{business:p.business,project:p.project,name:filename,requestId:key});
               const version=await context.files.version(filename);
               if (!version.acceptedRevision?.startsWith(result.item+'.')) throw Error('Open My files to locate the previously saved working copy.');
@@ -108,23 +118,23 @@ export async function installTeamBooks(studio, context, signal) {
         if (clean && !working) {
           const choices=element('select');
           choices.append(new Option('Read and keep a copy','read'),new Option('Edit and submit changes','edit'));
-          body.append(element('p','Sharing '+binding.path+' gives this worker the whole book, including its contacts and attachments.'),
+          body.append(element('p','Sharing '+(binding.title ?? binding.path)+' gives this worker the whole book, including its contacts and attachments.'),
             field('Permission',choices),button('Share saved book',async()=>{
               sameBinding(binding);
-              await request('team-share',{business:selectedBusiness,path:binding.path,revision:binding.acceptedRevision,
+              await request(command('share'),{business:selectedBusiness,...source,revision:binding.acceptedRevision,
                 worker:worker.value.trim(),permission:choices.value});
               await show();status.textContent='Book permission saved.';
             }));
-          const {grants}=await request('team-grants',{business:selectedBusiness,path:binding.path});
+          const {grants}=await request(command('grants'),{business:selectedBusiness,...source});
           for (const g of grants) {
             const line=element('p',g.worker+' · '+g.permission+' ');
             line.append(button('Revoke book access',async()=>{
               sameBinding(binding);
-              await request('team-share',{business:selectedBusiness,path:binding.path,revision:binding.acceptedRevision,worker:g.worker,permission:'none'});
-              await show();status.textContent='Book access revoked. Copies already delivered stay in the worker’s Files.';
+              await request(command('share'),{business:selectedBusiness,...source,revision:binding.acceptedRevision,worker:g.worker,permission:'none'});
+              await show();status.textContent='Book access revoked. Copies already delivered stay in the worker’s workspace.';
             }));body.append(line);
           }
-        } else if (!working) body.append(element('p','Open a saved book from My files to share it.'));
+        } else if (!working) body.append(element('p','Open a saved book to share it.'));
       }
       const businessName=element('input'), newBusiness=crypto.randomUUID();businessName.maxLength=120;
       body.append(element('h3','Create a business'),field('Business name',businessName),button('Create business',async()=>{

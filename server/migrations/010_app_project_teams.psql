@@ -1,0 +1,238 @@
+BEGIN;
+
+-- Locations and catalog entries both resolve to an immutable item/revision.
+CREATE OR REPLACE VIEW webos_contracts.current_shared AS
+SELECT s.business,s.project,p.owner_subject,p.item,f.name,f.ordinal,f.digest,f.size,b.book,b.project_id,f.catalog
+FROM webos_contracts.shared_book s JOIN webos_teams.project p USING(business,project)
+JOIN (
+    SELECT subject,id,name,ordinal,digest,size,false AS catalog FROM webos_files.current_entry
+    UNION ALL
+    SELECT subject,id,title,ordinal,digest,size,true FROM webos_files.current_app_project
+      WHERE codec='contracts/1-json-1'
+) f ON (f.subject,f.id)=(p.owner_subject,p.item)
+JOIN webos_contracts.book b ON (b.owner_subject,b.item,b.ordinal,b.project_id)=(p.owner_subject,p.item,f.ordinal,s.project_id)
+JOIN webos_identity.account a ON a.subject=p.owner_subject AND NOT a.disabled
+JOIN webos_contracts.book_access access ON access.subject=p.owner_subject
+JOIN webos_files.app_preview preview ON (preview.subject,preview.app)=(p.owner_subject,'contracts')
+JOIN webos_teams.enrolled en ON en.subject=p.owner_subject
+JOIN webos_teams.member m ON (m.business,m.subject,m.role)=(p.business,p.owner_subject,'manager')
+JOIN webos_files.home h ON h.subject=p.owner_subject AND h.enabled AND h.state='ready'
+JOIN webos_files.home_permission hp ON hp.subject=h.subject AND hp.operation='read' AND hp.allowed;
+
+CREATE FUNCTION webos_contracts.team_book_sources()
+RETURNS TABLE(business uuid,project uuid,book_name text,permission text,catalog boolean)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE who text:=webos_contracts.team_actor('read');
+BEGIN
+    RETURN QUERY SELECT s.business,s.project,s.name,CASE WHEN EXISTS(SELECT FROM webos_teams.project_grant e WHERE
+        (e.business,e.project,e.subject,e.command)=(s.business,s.project,who,'contracts.edit-book')) THEN 'edit' ELSE 'read' END,s.catalog
+        FROM webos_contracts.current_shared s JOIN webos_teams.project_grant g USING(business,project)
+        WHERE g.subject=who AND g.command='contracts.read-book' ORDER BY s.name,s.project;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION webos_contracts.team_books() RETURNS TABLE(business uuid,project uuid,book_name text,permission text)
+LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
+    SELECT s.business,s.project,s.book_name,s.permission FROM webos_contracts.team_book_sources() s WHERE NOT s.catalog;
+$$;
+
+CREATE FUNCTION webos_contracts.own_team_book(who text,names text[],catalog_id uuid)
+RETURNS TABLE(id uuid,ordinal bigint,digest text,size bigint,project_id text,book bigint)
+LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+DECLARE f record;
+BEGIN
+    IF catalog_id IS NULL THEN
+        SELECT e.id,e.ordinal,e.digest,e.size INTO f FROM webos_files.file_info(names) e;
+    ELSE
+        SELECT p.id,p.ordinal,p.digest,p.size INTO f FROM webos_files.current_app_project p
+            WHERE (p.subject,p.id,p.codec)=(who,catalog_id,'contracts/1-json-1');
+    END IF;
+    IF NOT FOUND THEN RETURN; END IF;
+    RETURN QUERY SELECT f.id,f.ordinal,f.digest,f.size,b.project_id,b.book
+        FROM webos_contracts.book b WHERE (b.owner_subject,b.item,b.ordinal)=(who,f.id,f.ordinal);
+END;
+$$;
+
+CREATE FUNCTION webos_contracts.share_team_book(team uuid,names text[],catalog_id uuid,expected text,
+    worker_id text,permission text) RETURNS uuid
+LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+DECLARE who text:=webos_contracts.team_actor('replace'); target uuid; f record;
+BEGIN
+    IF permission IS NULL OR permission NOT IN ('read','edit','none') THEN RAISE EXCEPTION 'Unknown book permission' USING ERRCODE='22023'; END IF;
+    PERFORM webos_teams.manager(team);
+    PERFORM pg_advisory_xact_lock(4831,0);
+    SELECT * INTO STRICT f FROM webos_contracts.own_team_book(who,names,catalog_id);
+    IF expected IS DISTINCT FROM f.id::text||'.'||f.ordinal::text THEN RAISE EXCEPTION 'Book changed' USING ERRCODE='WF409'; END IF;
+    IF permission='none' THEN
+        SELECT p.project INTO target FROM webos_teams.project p WHERE (p.business,p.owner_subject,p.item,p.kind)=(team,who,f.id,'contracts');
+        IF NOT FOUND THEN RETURN NULL; END IF;
+        DELETE FROM webos_teams.project_grant g WHERE (g.business,g.project,g.subject)=(team,target,worker_id)
+            AND g.command IN ('contracts.read-book','contracts.edit-book');
+        RETURN target;
+    END IF;
+    PERFORM FROM webos_contracts.book_access a JOIN webos_files.app_preview p USING(subject)
+        WHERE a.subject=worker_id AND p.app='contracts' FOR SHARE OF a,p;
+    IF NOT FOUND THEN RAISE EXCEPTION 'Recipient unavailable' USING ERRCODE='42501'; END IF;
+    IF catalog_id IS NULL THEN
+        target:=webos_teams.bind_project(team,names,expected,'contracts');
+    ELSE
+        target:=webos_teams.bind_app_project(team,catalog_id,expected,'contracts/1-json-1');
+    END IF;
+    INSERT INTO webos_contracts.shared_book VALUES(team,target,f.project_id) ON CONFLICT DO NOTHING;
+    IF NOT EXISTS(SELECT FROM webos_contracts.shared_book b WHERE (b.business,b.project,b.project_id)=(team,target,f.project_id)) THEN
+        RAISE EXCEPTION 'Book identity changed' USING ERRCODE='WF409'; END IF;
+    PERFORM webos_teams.set_grant(team,target,worker_id,'contracts.read-book',true);
+    PERFORM webos_teams.set_grant(team,target,worker_id,'contracts.edit-book',permission='edit');
+    RETURN target;
+EXCEPTION WHEN no_data_found THEN RAISE EXCEPTION 'Saved Contracts book required' USING ERRCODE='WF404';
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION webos_contracts.share_book(team uuid,names text[],expected text,worker_id text,permission text)
+RETURNS uuid LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
+    SELECT webos_contracts.share_team_book(team,names,NULL,expected,worker_id,permission);
+$$;
+CREATE FUNCTION webos_contracts.share_app_book(team uuid,catalog_id uuid,expected text,worker_id text,permission text)
+RETURNS uuid LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
+    SELECT webos_contracts.share_team_book(team,NULL,catalog_id,expected,worker_id,permission);
+$$;
+
+CREATE FUNCTION webos_contracts.app_book_grants(team uuid,catalog_id uuid) RETURNS TABLE(worker text,permission text)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE who text:=webos_contracts.team_actor('read'); f record;
+BEGIN
+    PERFORM webos_teams.manager(team);
+    SELECT * INTO STRICT f FROM webos_contracts.own_team_book(who,NULL,catalog_id);
+    RETURN QUERY SELECT g.subject,CASE WHEN bool_or(g.command='contracts.edit-book') THEN 'edit' ELSE 'read' END
+        FROM webos_teams.project p JOIN webos_teams.project_grant g USING(business,project)
+        WHERE (p.business,p.owner_subject,p.item,p.kind)=(team,who,f.id,'contracts')
+        AND g.command IN ('contracts.read-book','contracts.edit-book')
+        GROUP BY g.subject HAVING bool_or(g.command='contracts.read-book') ORDER BY g.subject;
+EXCEPTION WHEN no_data_found THEN RAISE EXCEPTION 'Saved Contracts book required' USING ERRCODE='WF404';
+END;
+$$;
+
+CREATE FUNCTION webos_contracts.take_team_book(team uuid,target uuid,label text,request_key uuid,to_catalog boolean)
+RETURNS uuid LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+DECLARE who text:=webos_contracts.team_actor('create'); f webos_contracts.current_shared; existing webos_contracts.working_copy;
+    payload bytea; copy_id uuid;
+BEGIN
+    IF request_key IS NULL OR label IS NULL OR length(label) NOT BETWEEN 1 AND 255 OR
+       (NOT to_catalog AND (label !~* '[.]contractbook$' OR label ~ '[/[:cntrl:]]' OR strpos(label,chr(92))>0))
+    THEN RAISE EXCEPTION 'A Contracts name is required' USING ERRCODE='22023'; END IF;
+    PERFORM pg_advisory_xact_lock(4831,0);
+    f:=webos_contracts.assigned_book(team,target,'read');
+    IF f.catalog IS DISTINCT FROM to_catalog THEN RAISE EXCEPTION 'Choose the matching copy action' USING ERRCODE='22023'; END IF;
+    SELECT * INTO existing FROM webos_contracts.working_copy w WHERE (w.worker,w.request_id)=(who,request_key);
+    IF FOUND THEN
+        IF (existing.business,existing.project,existing.original_name) IS DISTINCT FROM (team,target,label) THEN
+            RAISE EXCEPTION 'Copy request changed' USING ERRCODE='WF409'; END IF;
+        RETURN existing.item;
+    END IF;
+    payload:=webos_files.revision_bytes(f.owner_subject,f.item,f.ordinal);
+    IF to_catalog THEN
+        SELECT saved.id INTO STRICT copy_id FROM webos_files.save_app_project(
+            'contracts/1-json-1',gen_random_uuid(),label,NULL,payload) saved;
+    ELSE
+        SELECT saved.id INTO STRICT copy_id FROM webos_files.accept_file(ARRAY[label],NULL,payload,f.digest,NULL) saved;
+    END IF;
+    INSERT INTO webos_contracts.working_copy VALUES(who,copy_id,team,target,f.ordinal,request_key,label);
+    RETURN copy_id;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION webos_contracts.take_book(team uuid,target uuid,filename text,request_key uuid)
+RETURNS uuid LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
+    SELECT webos_contracts.take_team_book(team,target,filename,request_key,false);
+$$;
+CREATE FUNCTION webos_contracts.take_app_book(team uuid,target uuid,title text,request_key uuid)
+RETURNS uuid LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
+    SELECT webos_contracts.take_team_book(team,target,title,request_key,true);
+$$;
+
+CREATE FUNCTION webos_contracts.app_copy_state(catalog_id uuid)
+RETURNS TABLE(business uuid,project uuid,base_revision text,permission text,book_name text)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE who text:=webos_contracts.team_actor('read'); f record;
+BEGIN
+    SELECT * INTO STRICT f FROM webos_contracts.own_team_book(who,NULL,catalog_id);
+    RETURN QUERY SELECT w.business,w.project,p.item::text||'.'||w.base_ordinal,t.permission,t.book_name
+        FROM webos_contracts.working_copy w JOIN webos_teams.project p USING(business,project)
+        JOIN webos_contracts.team_book_sources() t USING(business,project) WHERE (w.worker,w.item)=(who,f.id);
+EXCEPTION WHEN no_data_found THEN RAISE EXCEPTION 'Saved Contracts book required' USING ERRCODE='WF404';
+END;
+$$;
+
+CREATE FUNCTION webos_contracts.submit_team_book(team uuid,target uuid,names text[],catalog_id uuid,
+    expected_local text,expected_base text) RETURNS text
+LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+DECLARE who text:=webos_contracts.team_actor('replace'); f webos_contracts.current_shared; local_file record;
+    copy webos_contracts.working_copy; prior record; accepted bigint; accepted_book_id bigint;
+    spec webos_files.project_codec; payload bytea; digest text; length bigint; local_codec text;
+BEGIN
+    PERFORM pg_advisory_xact_lock(4831,0);
+    f:=webos_contracts.assigned_book(team,target,'replace');
+    SELECT * INTO STRICT local_file FROM webos_contracts.own_team_book(who,names,catalog_id);
+    SELECT * INTO copy FROM webos_contracts.working_copy w WHERE (w.worker,w.item,w.business,w.project)=(who,local_file.id,team,target) FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'Expected your working copy' USING ERRCODE='42501'; END IF;
+    IF expected_local IS DISTINCT FROM local_file.id::text||'.'||local_file.ordinal::text OR local_file.project_id<>f.project_id THEN
+        RAISE EXCEPTION 'Local book changed' USING ERRCODE='WF409'; END IF;
+    SELECT accepted_snapshot.ordinal INTO prior FROM webos_contracts.contribution c
+        JOIN webos_contracts.book base ON base.book=c.base_book
+        JOIN webos_contracts.book accepted_snapshot ON accepted_snapshot.book=c.accepted_book
+        WHERE c.submitted_book=local_file.book AND (base.owner_subject,base.item)=(f.owner_subject,f.item)
+        AND expected_base=base.item::text||'.'||base.ordinal::text;
+    IF FOUND THEN RETURN f.item::text||'.'||prior.ordinal; END IF;
+    IF expected_base IS DISTINCT FROM f.item::text||'.'||copy.base_ordinal::text OR f.ordinal<>copy.base_ordinal THEN
+        RAISE EXCEPTION 'The shared book changed. Keep your working copy.' USING ERRCODE='WF409'; END IF;
+    accepted:=f.ordinal;
+    IF f.digest<>local_file.digest THEN
+        SELECT * INTO STRICT spec FROM webos_files.project_codec WHERE codec='contracts/1-json-1';
+        SELECT r.codec INTO STRICT local_codec FROM webos_files.revision r
+            WHERE (r.subject,r.id,r.ordinal)=(who,local_file.id,local_file.ordinal);
+        accepted:=f.ordinal+1;
+        payload:=webos_files.write_generated(spec,f.owner_subject,f.item,accepted,
+            convert_from(webos_files.revision_bytes(who,local_file.id,local_file.ordinal),'UTF8')::jsonb);
+        digest:=encode(sha256(payload),'hex');
+        length:=octet_length(payload);
+        IF local_codec=spec.codec AND (digest,length) IS DISTINCT FROM (local_file.digest,local_file.size) THEN
+            RAISE EXCEPTION 'Team book differs from its submitted revision' USING ERRCODE='WF409';
+        END IF;
+        PERFORM webos_files.check_quota(f.owner_subject,length-f.size,0);
+        IF NOT f.catalog THEN
+            INSERT INTO webos_files.preview_item VALUES(f.owner_subject,f.item,'contracts') ON CONFLICT DO NOTHING;
+            IF NOT EXISTS(SELECT FROM webos_files.preview_item p
+                WHERE (p.subject,p.id,p.app)=(f.owner_subject,f.item,'contracts')) THEN
+                RAISE EXCEPTION 'File belongs to another app' USING ERRCODE='22023';
+            END IF;
+        END IF;
+        INSERT INTO webos_files.revision(subject,id,ordinal,digest,actor,accepted_at,codec,export_size)
+            VALUES(f.owner_subject,f.item,accepted,digest,who,clock_timestamp(),spec.codec,length);
+    END IF;
+    SELECT b.book INTO STRICT accepted_book_id FROM webos_contracts.book b
+        WHERE (b.owner_subject,b.item,b.ordinal)=(f.owner_subject,f.item,accepted);
+    INSERT INTO webos_contracts.contribution VALUES(local_file.book,f.book,accepted_book_id);
+    UPDATE webos_contracts.working_copy w SET base_ordinal=accepted WHERE (w.worker,w.item)=(who,local_file.id);
+    RETURN f.item::text||'.'||accepted::text;
+EXCEPTION WHEN no_data_found THEN RAISE EXCEPTION 'Expected an editable Contracts book' USING ERRCODE='WF404';
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION webos_contracts.submit_book(team uuid,target uuid,names text[],expected_local text,expected_base text)
+RETURNS text LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
+    SELECT webos_contracts.submit_team_book(team,target,names,NULL,expected_local,expected_base);
+$$;
+CREATE FUNCTION webos_contracts.submit_app_book(team uuid,target uuid,catalog_id uuid,expected_local text,expected_base text)
+RETURNS text LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
+    SELECT webos_contracts.submit_team_book(team,target,NULL,catalog_id,expected_local,expected_base);
+$$;
+
+REVOKE ALL ON FUNCTION webos_contracts.team_book_sources(),webos_contracts.own_team_book(text,text[],uuid),
+    webos_contracts.share_team_book(uuid,text[],uuid,text,text,text),webos_contracts.share_app_book(uuid,uuid,text,text,text),
+    webos_contracts.app_book_grants(uuid,uuid),webos_contracts.take_team_book(uuid,uuid,text,uuid,boolean),
+    webos_contracts.take_app_book(uuid,uuid,text,uuid),webos_contracts.app_copy_state(uuid),
+    webos_contracts.submit_team_book(uuid,uuid,text[],uuid,text,text),webos_contracts.submit_app_book(uuid,uuid,uuid,text,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION webos_contracts.team_book_sources(),webos_contracts.share_app_book(uuid,uuid,text,text,text),
+    webos_contracts.app_book_grants(uuid,uuid),webos_contracts.take_app_book(uuid,uuid,text,uuid),
+    webos_contracts.app_copy_state(uuid),webos_contracts.submit_app_book(uuid,uuid,uuid,text,text) TO :"files_role";
+COMMIT;

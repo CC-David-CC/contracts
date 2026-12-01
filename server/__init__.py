@@ -150,6 +150,9 @@ TEAM_FIELDS = {
     'team-grants': ('business','path'), 'team-share': ('business','path','revision','worker','permission'),
     'team-take': ('business','project','name','requestId'), 'team-copy': ('path',),
     'team-submit': ('business','project','path','revision','baseRevision'),
+    'team-app-grants': ('business','book'), 'team-app-share': ('business','book','revision','worker','permission'),
+    'team-app-take': ('business','project','title','requestId'), 'team-app-copy': ('book',),
+    'team-app-submit': ('business','project','book','revision','baseRevision'),
 }
 
 
@@ -159,14 +162,20 @@ def team_request(store, principal, request):
     team = _uuid(request['business']) if 'business' in request else None
     project = _uuid(request['project']) if 'project' in request else None
     path = list(parts(request['path'])) if 'path' in request else None
+    book = _uuid(request['book']) if 'book' in request else None
+    source = book if book else path
+    if book and 'revision' in request:
+        _project_revision(request['revision'],book)
     if 'worker' in request:
         worker = request['worker']
         if not isinstance(worker,str) or not worker.startswith('user:'):
             raise Denied('Expected an immutable WebOS account ID')
         _uuid(worker[5:])
-    with store.tree(principal) as db:
+    reads = ('team-list','team-grants','team-copy','team-app-grants','team-app-copy')
+    connect = store.tree if op in reads else store.mutation
+    with connect(principal) as db:
         if op in ('team-list','team-create','team-member'):
-            projects = db.execute('SELECT * FROM webos_contracts.team_books()').fetchall()
+            projects = db.execute('SELECT * FROM webos_contracts.team_book_sources()').fetchall()
             if op == 'team-create':
                 name = request['name']
                 if not isinstance(name,str) or name != name.strip() or not 1 <= len(name) <= 120:
@@ -180,24 +189,36 @@ def team_request(store, principal, request):
                 return {'active':request['active']}
             businesses = db.execute('SELECT * FROM webos_teams.my_businesses()').fetchall()
             return {'businesses':[{'id':str(k),'name':n,'role':r} for k,n,r in businesses],
-                    'projects':[{'business':str(t),'project':str(p),'name':n,'permission':a} for t,p,n,a in projects]}
-        if op == 'team-grants':
-            rows = db.execute('SELECT * FROM webos_contracts.team_grants(%s,%s)',(team,path)).fetchall()
+                    'projects':[{'business':str(t),'project':str(p),'name':n,'permission':a,
+                                 **({'catalog':True} if catalog else {})} for t,p,n,a,catalog in projects]}
+        if op in ('team-grants','team-app-grants'):
+            statement = ('SELECT * FROM webos_contracts.app_book_grants(%s,%s)' if book
+                         else 'SELECT * FROM webos_contracts.team_grants(%s,%s)')
+            rows = db.execute(statement,(team,source)).fetchall()
             return {'grants':[{'worker':w,'permission':p} for w,p in rows]}
-        if op == 'team-share':
-            value, = db.execute('SELECT webos_contracts.share_book(%s,%s,%s,%s,%s)',
-                (team,path,request['revision'],worker,request['permission'])).fetchone()
+        if op in ('team-share','team-app-share'):
+            statement = ('SELECT webos_contracts.share_app_book(%s,%s,%s,%s,%s)' if book
+                         else 'SELECT webos_contracts.share_book(%s,%s,%s,%s,%s)')
+            value, = db.execute(statement,(team,source,request['revision'],worker,request['permission'])).fetchone()
             return {'project':str(value) if value else None}
-        if op == 'team-take':
+        if op in ('team-take','team-app-take'):
             key = _uuid(request['requestId'])
-            if not isinstance(request['name'],str):
-                raise Denied('Expected a working copy filename')
-            item, = db.execute('SELECT webos_contracts.take_book(%s,%s,%s,%s)',(team,project,request['name'],key)).fetchone()
+            catalog = op == 'team-app-take'
+            name = request['title' if catalog else 'name']
+            if not isinstance(name,str):
+                raise Denied('Expected a working copy name')
+            statement = ('SELECT webos_contracts.take_app_book(%s,%s,%s,%s)' if catalog
+                         else 'SELECT webos_contracts.take_book(%s,%s,%s,%s)')
+            item, = db.execute(statement,(team,project,name,key)).fetchone()
             return {'item':str(item)}
-        if op == 'team-copy':
-            row = db.execute('SELECT * FROM webos_contracts.copy_state(%s)',(path,)).fetchone()
+        if op in ('team-copy','team-app-copy'):
+            statement = ('SELECT * FROM webos_contracts.app_copy_state(%s)' if book
+                         else 'SELECT * FROM webos_contracts.copy_state(%s)')
+            row = db.execute(statement,(source,)).fetchone()
             return {'copy':{'business':str(row[0]),'project':str(row[1]),'baseRevision':row[2],
                             'permission':row[3],'name':row[4]} if row else None}
-        accepted, = db.execute('SELECT webos_contracts.submit_book(%s,%s,%s,%s,%s)',
-            (team,project,path,request['revision'],request['baseRevision'])).fetchone()
+        statement = ('SELECT webos_contracts.submit_app_book(%s,%s,%s,%s,%s)' if book
+                     else 'SELECT webos_contracts.submit_book(%s,%s,%s,%s,%s)')
+        accepted, = db.execute(statement,
+            (team,project,source,request['revision'],request['baseRevision'])).fetchone()
         return {'acceptedRevision':accepted}
