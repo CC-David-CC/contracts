@@ -1,0 +1,25 @@
+BEGIN;
+
+CREATE FUNCTION webos_contracts.list_projects(after_id uuid)
+RETURNS TABLE(id uuid,title text,revision text,digest text,size bigint)
+LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
+    SELECT * FROM webos_files.list_app_projects('contracts/1-json-1',after_id);
+$$;
+
+CREATE FUNCTION webos_contracts.open_project(project_id uuid, expected text)
+RETURNS TABLE(id uuid,title text,revision text,digest text,size bigint,body bytea)
+LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
+    SELECT * FROM webos_files.open_app_project('contracts/1-json-1',project_id,expected);
+$$;
+
+CREATE FUNCTION webos_contracts.save_project(project_id uuid, title text, expected text, body bytea)
+RETURNS TABLE(id uuid,name text,revision text,digest text,size bigint)
+LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
+    SELECT * FROM webos_files.save_app_project('contracts/1-json-1',project_id,title,expected,body);
+$$;
+
+REVOKE ALL ON FUNCTION webos_contracts.list_projects(uuid),webos_contracts.open_project(uuid,text),
+    webos_contracts.save_project(uuid,text,text,bytea) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION webos_contracts.list_projects(uuid),webos_contracts.open_project(uuid,text),
+    webos_contracts.save_project(uuid,text,text,bytea) TO :"files_role";
+COMMIT;

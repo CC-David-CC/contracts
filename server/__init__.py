@@ -19,9 +19,12 @@ def _identifier(value):
 
 
 def _uuid(value):
-    if not isinstance(value, str) or str(uuid.UUID(value)) != value:
-        raise Denied('Invalid agreement identifier')
-    return value
+    try:
+        if isinstance(value, str) and str(uuid.UUID(value)) == value:
+            return value
+    except ValueError:
+        pass
+    raise Denied('Invalid Contracts identifier')
 
 
 def _digest(value):
@@ -32,6 +35,8 @@ def _digest(value):
 
 def dispatch(store, principal, request):
     operation = request.get('operation')
+    if isinstance(operation,str) and operation in PROJECT_FIELDS:
+        return project_request(store, principal, request)
     if isinstance(operation,str) and operation in TEAM_FIELDS:
         return team_request(store, principal, request)
     fields = {
@@ -74,6 +79,51 @@ def dispatch(store, principal, request):
             return {'agreement': key, 'edition': edition, 'intent': request['intent']}
         payload, = db.execute('SELECT webos_contracts.review_pdf(%s,%s,%s)', (key, edition, digest)).fetchone()
         return {'data': base64.b64encode(payload).decode('ascii'), 'pdfSHA256': digest}
+
+PROJECT_FIELDS = {
+    'project-list': ('after',),
+    'project-open': ('project','expectedRevision'),
+    'project-save': ('project','title','expectedRevision','data'),
+}
+
+
+def _project_receipt(row):
+    project, title, revision, digest, size = row[:5]
+    return {'id':str(project), 'title':title, 'acceptedRevision':revision, 'sha256':digest, 'bytes':size}
+
+
+def project_request(store, principal, request):
+    op = request['operation']
+    exact(request, ['resource','operation',*PROJECT_FIELDS[op]])
+    if op == 'project-list':
+        after = request['after']
+        with store.tree(principal) as db:
+            rows = db.execute('SELECT * FROM webos_contracts.list_projects(%s)',
+                              (None if after is None else _uuid(after),)).fetchall()
+        return {'projects':[_project_receipt(row) for row in rows[:64]],
+                'next':str(rows[63][0]) if len(rows)>64 else None}
+    project = _uuid(request['project'])
+    expected = request['expectedRevision']
+    if expected is not None and (not isinstance(expected,str) or not re.fullmatch(re.escape(project)+r'\.[1-9][0-9]{0,18}',expected)):
+        raise Denied('Expected this project’s accepted revision')
+    if op == 'project-open':
+        with store.tree(principal) as db:
+            row = db.execute('SELECT * FROM webos_contracts.open_project(%s,%s)', (project,expected)).fetchone()
+        return {**_project_receipt(row),'data':base64.b64encode(row[5]).decode('ascii')}
+    title, encoded = request['title'], request['data']
+    if not isinstance(title,str) or not 1<=len(title)<=120 or title!=title.strip():
+        raise Denied('Expected a project title')
+    if not isinstance(encoded,str) or not 0<len(encoded)<=4*((128*1024*1024+2)//3):
+        raise Denied('Expected a bounded Contracts backup')
+    try:
+        payload = base64.b64decode(encoded,validate=True)
+    except ValueError:
+        raise Denied('Invalid Contracts backup encoding') from None
+    with store.mutation(principal) as db:
+        row = db.execute('SELECT * FROM webos_contracts.save_project(%s,%s,%s,%s)',
+                         (project,title,expected,payload)).fetchone()
+    return _project_receipt(row)
+
 
 TEAM_FIELDS = {
     'team-list': (), 'team-create': ('business','name'), 'team-member': ('business','worker','active'),
