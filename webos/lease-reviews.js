@@ -23,7 +23,7 @@ function state(row) {
   return row.decisions.length === 2 ? 'Approved by both parties' : 'Awaiting decision';
 }
 
-export async function installLeaseReviews(studio, context, signal) {
+export async function installLeaseReviews(studio, context, signal, openProject) {
   function check() {
     if (signal.aborted || !context.valid()) throw new DOMException('The account session ended.','AbortError');
   }
@@ -71,7 +71,7 @@ export async function installLeaseReviews(studio, context, signal) {
       try { active(); await action(); }
       catch(error) {
         if (dialog.open && error.name!=='AbortError') message.textContent=error.status===409 ?
-          'This edition or file changed. Refresh reviews before deciding.' : error.message;
+          'This project or review edition changed. Reopen it before continuing.' : error.message;
       } finally { busy=false; body.inert=false; }
     }
     const actionButton = (label, action)=>button(label,()=>void run(action));
@@ -89,7 +89,9 @@ export async function installLeaseReviews(studio, context, signal) {
         page=await request('lease-list',{after:last.agreement,afterEdition:last.edition});
       }
       const binding=studio.inspect();
-      if (binding.path && !binding.dirty) body.append(actionButton('Prepare lease from saved book',()=>prepare(binding.path)));
+      if (binding.acceptedRevision && !binding.dirty && (binding.project || binding.path)) {
+        body.append(actionButton('Prepare lease from saved book',()=>prepare(binding)));
+      }
       else body.append(node('p','Open a saved Contracts book to send a lease PDF.'));
       const items=node('ul');
       for (const row of reviews.toReversed()) {
@@ -138,9 +140,12 @@ export async function installLeaseReviews(studio, context, signal) {
       body.append(info,zoom,readText,pageText,viewport,previous,next);
       await draw();
     }
-    async function prepare(path) {
+    async function prepare(binding) {
       await reset();
-      const file=await context.files.read(path); active();
+      const {project,path,acceptedRevision}=binding;
+      const file=project ? await openProject(context.files,project,acceptedRevision) : await context.files.read(path);
+      active();
+      if (file.acceptedRevision!==acceptedRevision) throw Error('The saved book changed. Open its current revision to prepare a lease.');
       const book=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(file.data));
       const choices=[];
       for (const contract of book.backup.contracts) {
@@ -163,10 +168,14 @@ export async function installLeaseReviews(studio, context, signal) {
         const latest=reviews.find(r=>r.current && r.tenant===tenant && r.landlord===context.owner &&
           r.contract===contract.id && r.revision.split('.')[0]===file.acceptedRevision.split('.')[0]);
         await reset(); body.append(actionButton('Back to reviews',listing),node('h3',contract.title),node('p','Recipient: '+tenant),
-          node('p','Saved file revision: '+file.acceptedRevision),node('p','PDF SHA-256: '+digest));
+          node('p','Saved book revision: '+acceptedRevision),node('p','PDF SHA-256: '+digest));
         await preview(bytes);
         body.append(actionButton(latest?'Send amended edition':'Send for review',async()=>{
-          await request('lease-offer',{path,revision:file.acceptedRevision,contract:contract.id,document:doc.id,recipient:tenant,priorEdition:latest?.edition??0,pdfSHA256:digest});
+          const source=project ? {project} : {path};
+          await request(project?'project-lease-offer':'lease-offer',{
+            ...source,revision:acceptedRevision,contract:contract.id,document:doc.id,
+            recipient:tenant,priorEdition:latest?.edition??0,pdfSHA256:digest,
+          });
           await listing(); message.textContent='Delivered for review. Each party can now record a decision.';
         }));
       }));
@@ -175,7 +184,7 @@ export async function installLeaseReviews(studio, context, signal) {
       await reset();
       body.append(actionButton('Back to reviews',listing),node('h3',row.title),
         node('p','Edition '+row.edition+' · '+state(row)),node('p','Landlord: '+row.landlord),node('p','Tenant: '+row.tenant),
-        node('p','Saved file revision: '+row.revision),node('p','PDF SHA-256: '+row.pdfSHA256));
+        node('p','Saved book revision: '+row.revision),node('p','PDF SHA-256: '+row.pdfSHA256));
       for (const d of row.decisions) body.append(node('p',d.party+' · '+d.intent+' · '+d.at));
       const identity={agreement:row.agreement,edition:row.edition,pdfSHA256:row.pdfSHA256};
       const result=await request('lease-pdf',identity), bytes=bytesFromBase64(result.data);
@@ -189,17 +198,34 @@ export async function installLeaseReviews(studio, context, signal) {
           }));
         }
       }
-      if (state(row)==='Approved by both parties') body.append(actionButton('Save approved package to My files',async()=>{
-        const path='Lease '+row.agreement+' edition '+row.edition+'.lease-receipt.json';
+      if (state(row)==='Approved by both parties') {
+        const name='Lease '+row.agreement+' edition '+row.edition+'.lease-receipt.json';
         const {current, ...receipt}=row;
-        const data=new TextEncoder().encode(JSON.stringify({app:'contracts',schema:'webos-approved-lease/1',receipt,pdfBase64:result.data},null,2)+'\n');
-        try { await context.files.write(path,data); }
-        catch(error) {
-          if (error.status!==409) throw error;
-          if ((await context.files.read(path)).sha256!==await sha256(data)) throw Error('A different file occupies the receipt path in My files.');
-        }
-        active(); message.textContent='Saved '+path+' to My files.';
-      }));
+        const packageBytes=()=>new TextEncoder().encode(JSON.stringify({
+          app:'contracts',schema:'webos-approved-lease/1',receipt,pdfBase64:result.data,
+        },null,2)+'\n');
+        body.append(actionButton('Download approved package',()=>{
+          const url=URL.createObjectURL(new Blob([packageBytes()],{type:'application/json'}));
+          const link=node('a');
+          link.href=url;
+          link.download=name;
+          link.hidden=true;
+          dialog.append(link);
+          link.click();
+          link.remove();
+          setTimeout(()=>URL.revokeObjectURL(url),60000);
+          message.textContent='Downloaded '+name+'.';
+        }));
+        body.append(actionButton('Save approved package to My files',async()=>{
+          const data=packageBytes();
+          try { await context.files.write(name,data); }
+          catch(error) {
+            if (error.status!==409) throw error;
+            if ((await context.files.read(name)).sha256!==await sha256(data)) throw Error('A different file occupies the receipt path in My files.');
+          }
+          active(); message.textContent='Saved '+name+' to My files.';
+        }));
+      }
     }
     void run(listing);
   }

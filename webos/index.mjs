@@ -75,7 +75,7 @@ export function mount(host) {
       const context = await host.storage.workspaceFileContext();
       if (!context.valid() || controller.signal.aborted) return;
       const features = [
-        import('./native/lease-reviews.mjs').then(m=>m.installLeaseReviews(studio, context, controller.signal)),
+        import('./native/lease-reviews.mjs').then(m=>m.installLeaseReviews(studio, context, controller.signal, projectStore.open)),
         import('./native/team-books.mjs').then(m=>m.installTeamBooks(studio, context, controller.signal)),
       ];
       for (const result of await Promise.allSettled(features)) {

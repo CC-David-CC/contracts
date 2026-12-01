@@ -33,6 +33,32 @@ def _digest(value):
     return value
 
 
+def _project_revision(value, project):
+    if not isinstance(value,str) or not re.fullmatch(re.escape(project)+r'\.[1-9][0-9]{0,18}',value):
+        raise Denied('Expected this project’s accepted revision')
+    return value
+
+
+def lease_offer(store, principal, operation, request):
+    if operation == 'project-lease-offer':
+        source = _uuid(request['project'])
+        revision = _project_revision(request['revision'],source)
+        statement = 'SELECT * FROM webos_contracts.offer_project_lease(%s,%s,%s,%s,%s,%s,%s)'
+    else:
+        source = list(parts(request['path']))
+        revision = request['revision']
+        statement = 'SELECT * FROM webos_contracts.offer_lease(%s,%s,%s,%s,%s,%s,%s)'
+    recipient = request['recipient']
+    if not isinstance(recipient, str) or not recipient.startswith('user:'):
+        raise Denied('An immutable recipient account is required')
+    _uuid(recipient[5:])
+    arguments = (source,revision,_identifier(request['contract']),_identifier(request['document']),
+                 recipient,integer(request['priorEdition'],0,2147483646),_digest(request['pdfSHA256']))
+    with store.mutation(principal) as db:
+        key, edition = db.execute(statement,arguments).fetchone()
+    return {'agreement': str(key), 'edition': edition}
+
+
 def dispatch(store, principal, request):
     operation = request.get('operation')
     if isinstance(operation,str) and operation in PROJECT_FIELDS:
@@ -41,13 +67,16 @@ def dispatch(store, principal, request):
         return team_request(store, principal, request)
     fields = {
         'lease-offer': ('path', 'revision', 'contract', 'document', 'recipient', 'priorEdition', 'pdfSHA256'),
+        'project-lease-offer': ('project', 'revision', 'contract', 'document', 'recipient', 'priorEdition', 'pdfSHA256'),
         'lease-decide': ('agreement', 'edition', 'revision', 'pdfSHA256', 'intent'),
         'lease-list': ('after', 'afterEdition'),
         'lease-pdf': ('agreement', 'edition', 'pdfSHA256'),
     }
-    if operation not in fields:
+    if not isinstance(operation,str) or operation not in fields:
         raise Denied('Unknown lease review command')
     exact(request, ['resource', 'operation', *fields[operation]])
+    if operation in ('lease-offer','project-lease-offer'):
+        return lease_offer(store,principal,operation,request)
     # The existing gateway authenticated the signed request. The database locks and verifies its session again.
     with store.tree(principal) as db:
         if operation == 'lease-list':
@@ -62,15 +91,6 @@ def dispatch(store, principal, request):
                     'current': current, 'decisions': decisions, 'contract': contract}
                     for key, edition, owner, recipient, title, digest, revision, issued, current, decisions, contract in rows]}
         digest = _digest(request['pdfSHA256'])
-        if operation == 'lease-offer':
-            recipient = request['recipient']
-            if not isinstance(recipient, str) or not recipient.startswith('user:'):
-                raise Denied('An immutable recipient account is required')
-            _uuid(recipient[5:])
-            key, edition = db.execute('SELECT * FROM webos_contracts.offer_lease(%s,%s,%s,%s,%s,%s,%s)',
-                (list(parts(request['path'])), request['revision'], _identifier(request['contract']), _identifier(request['document']),
-                 recipient, integer(request['priorEdition'], 0, 2147483646), digest)).fetchone()
-            return {'agreement': str(key), 'edition': edition}
         key = _uuid(request['agreement'])
         edition = integer(request['edition'], 1, 2147483647)
         if operation == 'lease-decide':
@@ -104,8 +124,8 @@ def project_request(store, principal, request):
                 'next':str(rows[63][0]) if len(rows)>64 else None}
     project = _uuid(request['project'])
     expected = request['expectedRevision']
-    if expected is not None and (not isinstance(expected,str) or not re.fullmatch(re.escape(project)+r'\.[1-9][0-9]{0,18}',expected)):
-        raise Denied('Expected this project’s accepted revision')
+    if expected is not None:
+        _project_revision(expected,project)
     if op == 'project-open':
         with store.tree(principal) as db:
             row = db.execute('SELECT * FROM webos_contracts.open_project(%s,%s)', (project,expected)).fetchone()
