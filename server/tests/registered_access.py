@@ -9,8 +9,10 @@ from uuid import uuid4
 import psycopg
 
 
-def verify(database, opening, room_pdf):
+def verify(database, opening, room_pdf, retirement=False):
     assert database.startswith('webos_qa_')
+    if retirement and database != 'webos_qa_retired_business01':
+        raise ValueError('Use the isolated business-project restore')
     with psycopg.connect(dbname=database) as db:
         sql = db.execute
         epochs = sql('SELECT t.epoch::text,a.epoch::text FROM webos_files.tree_authority t '
@@ -25,14 +27,14 @@ def verify(database, opening, room_pdf):
                 (token_urlsafe(32), session, subject, int(time()) + 600, x, y))
             return subject, session, x, y
 
-        def signin(person):
+        def signin(person, ready=True):
             sql('RESET ROLE')
             sql('SET LOCAL ROLE webos_live_files')
             assert sql('SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user').fetchone() == (False, False)
             keys = ('subject', 'session', 'key_x', 'key_y', 'tree_epoch', 'admission_epoch')
             for key, value in zip(keys, (*person, *epochs), strict=True):
                 sql('SELECT set_config(%s,%s,true)', ('webos_files.' + key, value))
-            if sql('SELECT webos_files.open_home()').fetchone() == ('pending',):
+            if ready and sql('SELECT webos_files.open_home()').fetchone() == ('pending',):
                 sql("SELECT webos_files.finish_tree_home(ARRAY['Documents'])")
 
         def refused(state, statement, args=()):
@@ -81,7 +83,7 @@ def verify(database, opening, room_pdf):
         sql('SELECT webos_teams.create_business(%s,%s)', (team, 'Fictional rental team'))
         sql('SELECT webos_teams.set_worker(%s,%s,true)', (team, worker[0]))
         shared, = sql('SELECT webos_contracts.share_app_book(%s,%s,%s,%s,%s)',
-                      (team, item, created[2], worker[0], 'read')).fetchone()
+                      (team, item, created[2], worker[0], 'edit' if retirement else 'read')).fetchone()
         offer = 'SELECT * FROM webos_contracts.offer_project_lease(%s,%s,%s,%s,%s,0,%s)'
         args = (item, created[2], 'room', 'pdf', tenant[0], digest)
         thread, edition = sql(offer, args).fetchone()
@@ -108,10 +110,86 @@ def verify(database, opening, room_pdf):
         ]
 
         signin(worker)
-        assert sql(shared_sources).fetchall() == [(team, shared, 'Ordinary leases', 'read', True)]
+        assert sql(shared_sources).fetchall() == [(team, shared, 'Ordinary leases',
+                                                   'edit' if retirement else 'read', True)]
         copy, = sql('SELECT webos_contracts.take_app_book(%s,%s,%s,%s)',
                     (team, shared, 'Accepted private copy', uuid4())).fetchone()
         assert sql(open_catalog, (copy, None)).fetchone()[5] == reopened[5]
+        if retirement:
+            signin(owner)
+            file_revision = f'{named[0]}.{named[1]}'
+            named_shared, = sql('SELECT webos_contracts.share_book(%s,%s,%s,%s,%s)',
+                                (team, [filename], file_revision, worker[0], 'read')).fetchone()
+            private = sql('SELECT * FROM webos_contracts.save_project(%s,%s,NULL,%s)',
+                          (uuid4(), 'Private notes', opening)).fetchone()
+            sql('RESET ROLE')
+            charge = str(uuid4())
+            sql('SELECT webos_credit.finish_signup(%s)', (owner[0],))
+            sql("SELECT webos_ledger.reserve_charge(%s,%s,9801,'Synthetic prior service')", (charge, owner[0]))
+            sql("SELECT webos_ledger.finish_charge(%s,%s,'posted')", (charge, owner[0]))
+            due, = sql('UPDATE webos_credit.account_lifetime SET paid_through='
+                       'floor(extract(epoch FROM clock_timestamp()))-60 WHERE subject=%s RETURNING paid_through',
+                       (owner[0],)).fetchone()
+
+            def retire():
+                sql('SET LOCAL ROLE webos_live_renewal')
+                assert sql('SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user').fetchone() == (False, False)
+                result, = sql('SELECT webos_credit.process_due(%s,%s)', (owner[0], due)).fetchone()
+                sql('RESET ROLE')
+                return result
+
+            with db.transaction(force_rollback=True):
+                sql("DELETE FROM webos_files.released_app WHERE app='contracts'")
+                sql("INSERT INTO webos_files.app_preview VALUES('contracts',%s)", (owner[0],))
+                assert retire() == 'retiring'
+                # A general app preview cannot restore a revoked Contracts book entitlement.
+                assert sql('SELECT project FROM webos_teams.retired_project WHERE business=%s',
+                           (team,)).fetchall() == [], 'Restricted Contracts books were archived'
+
+            assert retire() == 'retiring' and retire() == 'skipped'
+            assert set(sql('SELECT project FROM webos_teams.retired_project WHERE business=%s',
+                           (team,)).fetchall()) == {(shared,), (named_shared,)}
+            sql('DELETE FROM webos_files.app_project WHERE (subject,id) IN ((%s,%s),(%s,%s))',
+                (owner[0], item, owner[0], private[0]))
+            sql('DELETE FROM webos_files.location WHERE (subject,id)=(%s,%s)', (owner[0], named[0]))
+            assert sql('SELECT count(*) FROM webos_contracts.current_shared WHERE business=%s', (team,)).fetchone() == (2,)
+            signin(owner, ready=False)
+            refused('42501', open_catalog, (private[0], private[2]))
+            signin(tenant)
+            assert sql(download, (thread, edition, digest)).fetchone() == (room_pdf,)
+            assert [(r['party'], r['actor'], r['intent']) for r in sql(reviews).fetchone()[9]] == [
+                ('landlord', owner[0], 'approve'), ('tenant', tenant[0], 'approve'),
+            ]
+            assert sql(shared_sources).fetchall() == []
+            signin(stranger)
+            refused('42501', download, (thread, edition, digest))
+            refused('42501', 'SELECT webos_contracts.take_app_book(%s,%s,%s,%s)',
+                    (team, shared, 'Guessed archive', uuid4()))
+            signin(worker)
+            assert set(sql(shared_sources).fetchall()) == {
+                (team, shared, 'Ordinary leases', 'read', True),
+                (team, named_shared, filename, 'read', False),
+            }
+            accepted, = sql('SELECT webos_contracts.take_app_book(%s,%s,%s,%s)',
+                            (team, shared, 'Archived catalog copy', uuid4())).fetchone()
+            assert sql(open_catalog, (accepted, None)).fetchone()[3:] == reopened[3:]
+            named_copy, = sql('SELECT webos_contracts.take_book(%s,%s,%s,%s)',
+                              (team, named_shared, 'Archived named.contractbook', uuid4())).fetchone()
+            assert sql('SELECT webos_contracts.open_book(%s,%s,1)',
+                       (['Archived named.contractbook'], named_copy)).fetchone() == (model,)
+            refused('42501', 'SELECT webos_contracts.submit_app_book(%s,%s,%s,%s,%s)',
+                    (team, shared, copy, f'{copy}.1', created[2]))
+            sql('RESET ROLE')
+            sql('DELETE FROM webos_teams.member WHERE (business,subject)=(%s,%s)', (team, worker[0]))
+            signin(worker)
+            assert sql(shared_sources).fetchall() == []
+            assert sql(open_catalog, (accepted, None)).fetchone()[3:] == reopened[3:]
+            refused('42501', 'SELECT webos_contracts.take_app_book(%s,%s,%s,%s)',
+                    (team, shared, 'Revoked archive', uuid4()))
+            db.rollback()
+            print('Contracts retirement: both exact working copies, denied pre-existing restriction and edits, counterparty PDF, outsider denial and revoked grants passed')
+            return
+
         signin(owner)
         sql('SELECT webos_teams.set_worker(%s,%s,false)', (team, worker[0]))
         signin(worker)
