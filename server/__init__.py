@@ -5,6 +5,7 @@ import uuid
 from datetime import timezone
 
 from webos_storage.policy import Denied, exact, integer, parts
+from webos_storage.team_projects import set_worker_membership
 
 
 def read_native_project(db, names, item, ordinal):
@@ -185,8 +186,7 @@ def team_request(store, principal, request):
             if op == 'team-member':
                 if type(request['active']) is not bool:
                     raise Denied('Expected a membership state')
-                db.execute('SELECT webos_teams.set_worker(%s,%s,%s)',(team,worker,request['active']))
-                return {'active':request['active']}
+                return set_worker_membership(db, team, worker, request['active'])
             businesses = db.execute('SELECT * FROM webos_teams.my_businesses()').fetchall()
             return {'businesses':[{'id':str(k),'name':n,'role':r} for k,n,r in businesses],
                     'projects':[{'business':str(t),'project':str(p),'name':n,'permission':a,
