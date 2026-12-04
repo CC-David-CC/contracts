@@ -1,6 +1,6 @@
 # Contracts for WebOS
 
-Keep agreements, attachments, contacts, obligations, and renewal dates together. Launch **Office → Contracts**, add an agreement, attach a document, and enter its renewal date. PDFs can be previewed in the browser. Download deadlines as an `.ics` file for your calendar.
+Keep agreements, attachments, contacts, obligations, and renewal dates together. Launch **Management → Client Services → Contracts**, add an agreement, attach a document, and enter its renewal date. PDFs can be previewed in the browser. Download deadlines as an `.ics` file for your calendar.
 
 Set up named locations and IANA time zones under **Reports**, then choose a location when adding or editing an agreement. Each agreement keeps its own currency. Reports show recurring values by currency, local dates, and overdue obligations. Download a CSV for all locations or the selected location.
 

@@ -6,7 +6,7 @@ A .contractbook holds the versioned contract-manager backup, including locations
 
 ## Physical phone replay
 
-1. Open Office → Contracts and add Los Angeles and Tokyo under Reports. Add an agreement in each location using USD and JPY. Give each an end date and open the Los Angeles agreement to upload a test PDF and add a monthly obligation.
+1. Open Management → Client Services → Contracts and add Los Angeles and Tokyo under Reports. Add an agreement in each location using USD and JPY. Give each an end date and open the Los Angeles agreement to upload a test PDF and add a monthly obligation.
 2. Complete one occurrence and record a renewal decision. Download the regional CSV in Reports. Save as Review.contractbook. Reopen from My files after a fresh sign-in and verify the renewal decision, next obligation date and PDF. Update the title and save.
 3. Try saving a pending edit over a separate occupied file. Verify the pending edit and existing file before saving the original and reopening.
 4. Under Anon add another agreement and reopen the temporary file in the same tab. Confirm the signed-in and previous guest files are absent from a new guest session.
