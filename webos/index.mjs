@@ -78,6 +78,7 @@ export function mount(host) {
         import('./consignments.mjs').then(m=>m.installConsignments(studio,context,controller.signal,manifest.id)),
         import('./procurement-tenders.mjs').then(m=>m.installProcurementTenders(studio,context,controller.signal,manifest.id)),
         import('./shared-services.mjs').then(m=>m.installSharedServices(studio,context,controller.signal,manifest.id)),
+        import('./market-trades.mjs').then(m=>m.installMarketTrades(studio,context,controller.signal,manifest.id)),
         import('./regional-shipments.mjs').then(m=>m.installRegionalShipments(studio,context,controller.signal,manifest.id)),
         Promise.all([import('./staff-placement.mjs'),import('./native/employment-pdf.mjs')])
           .then(([staff,pdf])=>staff.installStaffPlacement(studio,context,controller.signal,'contracts',pdf)),
