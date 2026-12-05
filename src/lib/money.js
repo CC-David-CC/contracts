@@ -8,7 +8,7 @@
 
 /** Suggestions for the code input — any three-letter code is still accepted. */
 export const COMMON_CURRENCIES = [
-  'USD', 'EUR', 'GBP', 'CAD', 'AUD', 'CHF', 'SEK', 'NOK', 'DKK', 'JPY',
+  'USD', 'XCC', 'EUR', 'GBP', 'CAD', 'AUD', 'CHF', 'SEK', 'NOK', 'DKK', 'JPY',
   'CNY', 'INR', 'SGD', 'NZD', 'ZAR', 'BRL', 'MXN', 'PLN', 'AED', 'ILS',
 ];
 

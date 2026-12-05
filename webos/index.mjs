@@ -80,6 +80,7 @@ export function mount(host) {
         import('./shared-services.mjs').then(m=>m.installSharedServices(studio,context,controller.signal,manifest.id)),
         import('./market-trades.mjs').then(m=>m.installMarketTrades(studio,context,controller.signal,manifest.id)),
         import('./in-kind-settlements.mjs').then(m=>m.installInKindSettlements(studio,context,controller.signal,manifest.id)),
+        import('./purchasing-agents.mjs').then(m=>m.installPurchasingAgents(studio,context,controller.signal,manifest.id)),
         import('./regional-shipments.mjs').then(m=>m.installRegionalShipments(studio,context,controller.signal,manifest.id)),
         Promise.all([import('./staff-placement.mjs'),import('./native/employment-pdf.mjs')])
           .then(([staff,pdf])=>staff.installStaffPlacement(studio,context,controller.signal,'contracts',pdf)),
