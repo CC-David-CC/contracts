@@ -83,6 +83,7 @@ export function mount(host) {
         import('./purchasing-agents.mjs').then(m=>m.installPurchasingAgents(studio,context,controller.signal,manifest.id)),
         import('./concession-royalties.mjs').then(m=>m.installConcessionRoyalties(studio,context,controller.signal,manifest.id)),
         import('./joint-ventures.mjs').then(m=>m.installJointVentures(studio,context,controller.signal,manifest.id)),
+        import('./cargo-claims.mjs').then(m=>m.installCargoClaims(studio,context,controller.signal,manifest.id)),
         import('./regional-shipments.mjs').then(m=>m.installRegionalShipments(studio,context,controller.signal,manifest.id)),
         Promise.all([import('./staff-placement.mjs'),import('./native/employment-pdf.mjs')])
           .then(([staff,pdf])=>staff.installStaffPlacement(studio,context,controller.signal,'contracts',pdf)),
