@@ -75,6 +75,7 @@ export function mount(host) {
       const context = await host.storage.workspaceFileContext();
       if (!context.valid() || controller.signal.aborted) return;
       const features = [
+        import('./consignments.mjs').then(m=>m.installConsignments(studio,context,controller.signal,manifest.id)),
         import('./procurement-tenders.mjs').then(m=>m.installProcurementTenders(studio,context,controller.signal,manifest.id)),
         import('./regional-shipments.mjs').then(m=>m.installRegionalShipments(studio,context,controller.signal,manifest.id)),
         Promise.all([import('./staff-placement.mjs'),import('./native/employment-pdf.mjs')])
